@@ -55,14 +55,6 @@ function makeSession(id, header, events) {
 function makeConfig() {
   return {
     displayCurrency: 'CNY',
-    balancePollingMs: 300000,
-    enableBalance: false,
-    deepseekApiKey: '',
-    enableArkReconcile: false,
-    arkAccessKeyId: '',
-    arkSecretAccessKey: '',
-    arkReconcileDelayMs: 300000,
-    arkMaxRetry: 0,
     customPriceTables: [],
     panelPosition: '右下',
     collapsed: false,

@@ -144,9 +144,6 @@ var UsageAggregator = class {
   }
 };
 
-// src/api-ark.ts
-import { createHash, createHmac } from "node:crypto";
-
 // src/calendar.ts
 var HOLIDAY_RANGES = [
   // 2024
@@ -265,703 +262,11 @@ function classifyBeijingPeak(timeMs) {
   };
 }
 
-// src/api-ark.ts
-var ARK_HOST = "ark.cn-beijing.volcengineapi.com";
-var ARK_REGION = "cn-beijing";
-var ARK_SERVICE = "ark";
-var ARK_VERSION = "2024-01-01";
-var MAX_TIMER_MS = 2147483647;
-var MAX_BACKOFF_EXPONENT = 30;
-var SIGNED_HEADERS = "content-type;host;x-content-sha256;x-date";
-var CONTENT_TYPE = "application/json";
-var ArkRequestError = class extends Error {
-  constructor(code) {
-    super(code);
-    this.code = code;
-    this.name = "ArkRequestError";
-  }
-  code;
-};
-function isRecord(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function sha256Hex(value) {
-  return createHash("sha256").update(value, "utf8").digest("hex");
-}
-function hmacSha256(key, value) {
-  return createHmac("sha256", key).update(value, "utf8").digest();
-}
-function encodeRfc3986(value) {
-  return encodeURIComponent(value).replace(/[!'()*]/g, (char) => `%${char.charCodeAt(0).toString(16).toUpperCase()}`);
-}
-function formatXDate(now) {
-  return now.toISOString().replace(/[-:]/g, "").replace(/\.\d{3}Z$/, "Z");
-}
-function signArkRequest(options) {
-  const host = options.host ?? ARK_HOST;
-  const now = options.now ?? /* @__PURE__ */ new Date();
-  const xDate = formatXDate(now);
-  const shortDate = xDate.slice(0, 8);
-  const contentSha256 = sha256Hex(options.body);
-  const query = `Action=${encodeRfc3986(options.action)}&Version=${encodeRfc3986(ARK_VERSION)}`;
-  const canonicalHeaders = [
-    `content-type:${CONTENT_TYPE}`,
-    `host:${host}`,
-    `x-content-sha256:${contentSha256}`,
-    `x-date:${xDate}`,
-    ""
-  ].join("\n");
-  const canonicalRequest = ["POST", "/", query, canonicalHeaders, SIGNED_HEADERS, contentSha256].join("\n");
-  const credentialScope = `${shortDate}/${ARK_REGION}/${ARK_SERVICE}/request`;
-  const stringToSign = ["HMAC-SHA256", xDate, credentialScope, sha256Hex(canonicalRequest)].join("\n");
-  const kDate = hmacSha256(options.secretAccessKey, shortDate);
-  const kRegion = hmacSha256(kDate, ARK_REGION);
-  const kService = hmacSha256(kRegion, ARK_SERVICE);
-  const kSigning = hmacSha256(kService, "request");
-  const signature = hmacSha256(kSigning, stringToSign).toString("hex");
-  const authorization = `HMAC-SHA256 Credential=${options.accessKeyId}/${credentialScope}, SignedHeaders=${SIGNED_HEADERS}, Signature=${signature}`;
-  return {
-    url: `https://${host}/?${query}`,
-    headers: {
-      "Content-Type": CONTENT_TYPE,
-      "X-Date": xDate,
-      "X-Content-Sha256": contentSha256,
-      "Authorization": authorization,
-      "Accept": CONTENT_TYPE
-    },
-    body: options.body,
-    xDate,
-    contentSha256,
-    canonicalRequest,
-    stringToSign
-  };
-}
-function readCount(value) {
-  if (typeof value === "number") return Number.isSafeInteger(value) && value >= 0 ? value : null;
-  if (typeof value === "string" && /^(?:0|[1-9]\d*)$/.test(value.trim())) {
-    const parsed = Number(value.trim());
-    return Number.isSafeInteger(parsed) ? parsed : null;
-  }
-  return null;
-}
-function safeSum(values) {
-  let total = 0;
-  for (const value of values) {
-    total += value;
-    if (!Number.isSafeInteger(total)) return null;
-  }
-  return total;
-}
-function extractResult(raw) {
-  if (!isRecord(raw)) return { ok: false, error: "invalid-response" };
-  if (isRecord(raw.ResponseMetadata) && isRecord(raw.ResponseMetadata.Error)) {
-    const code = raw.ResponseMetadata.Error.Code;
-    if (typeof code === "string" && /^[A-Za-z0-9_.-]{1,64}$/.test(code)) return { ok: false, error: `ark:${code}` };
-    return { ok: false, error: "ark-api-error" };
-  }
-  if (!isRecord(raw.Result)) return { ok: false, error: "invalid-response" };
-  return { ok: true, value: raw.Result };
-}
-function parseArkAggregateUsage(raw, model) {
-  const envelope = extractResult(raw);
-  if (!envelope.ok) return envelope;
-  const result = envelope.value;
-  if (!Array.isArray(result.Fields) || !Array.isArray(result.Data)) return { ok: false, error: "invalid-response" };
-  const columns = /* @__PURE__ */ new Map();
-  for (const [index, field] of result.Fields.entries()) {
-    if (isRecord(field) && typeof field.Name === "string") columns.set(field.Name, index);
-  }
-  const inputIndex = columns.get("InputTokens");
-  const outputIndex = columns.get("OutputTokens");
-  if (inputIndex === void 0 || outputIndex === void 0) return { ok: false, error: "invalid-response" };
-  const totalIndex = columns.get("TotalTokens");
-  const countIndex = columns.get("ReqCnt");
-  const modelIndex = columns.get("ModelName");
-  if (result.Data.length === 0) return { ok: false, error: "empty-result" };
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let totalTokens = 0;
-  let requestCount = 0;
-  let rows = 0;
-  for (const row of result.Data) {
-    if (!Array.isArray(row)) return { ok: false, error: "invalid-response" };
-    if (modelIndex !== void 0 && row[modelIndex] !== void 0 && String(row[modelIndex]) !== model) continue;
-    const input = readCount(row[inputIndex]);
-    const output = readCount(row[outputIndex]);
-    const total = totalIndex === void 0 ? input === null || output === null ? null : input + output : readCount(row[totalIndex]);
-    const count = countIndex === void 0 ? null : readCount(row[countIndex]);
-    if (input === null || output === null || total === null || countIndex !== void 0 && count === null) {
-      return { ok: false, error: "invalid-response" };
-    }
-    const nextInput = safeSum([inputTokens, input]);
-    const nextOutput = safeSum([outputTokens, output]);
-    const nextTotal = safeSum([totalTokens, total]);
-    const nextCount = count === null ? requestCount : safeSum([requestCount, count]);
-    if (nextInput === null || nextOutput === null || nextTotal === null || nextCount === null) {
-      return { ok: false, error: "invalid-response" };
-    }
-    inputTokens = nextInput;
-    outputTokens = nextOutput;
-    totalTokens = nextTotal;
-    requestCount = nextCount;
-    rows += 1;
-  }
-  if (rows === 0) return { ok: false, error: "empty-result" };
-  return {
-    ok: true,
-    value: {
-      inputTokens,
-      outputTokens,
-      totalTokens,
-      cacheHitTokens: null,
-      requestCount: countIndex === void 0 ? null : requestCount
-    }
-  };
-}
-function parseArkRequestUsage(raw) {
-  const envelope = extractResult(raw);
-  if (!envelope.ok) return envelope;
-  const records = envelope.value.Records;
-  if (!Array.isArray(records)) return { ok: false, error: "invalid-response" };
-  if (records.length === 0) return { ok: false, error: "empty-result" };
-  let inputTokens = 0;
-  let outputTokens = 0;
-  let cacheHitTokens = 0;
-  let hasCacheHit = false;
-  let tokenRecords = 0;
-  for (const record of records) {
-    if (!isRecord(record)) return { ok: false, error: "invalid-response" };
-    const input = readCount(record.InputTokens);
-    const output = readCount(record.OutputTokens);
-    if (input === null && output === null) continue;
-    if (input === null || output === null) return { ok: false, error: "invalid-response" };
-    const cache = readCount(record.CacheHitTokens);
-    const nextInput = safeSum([inputTokens, input]);
-    const nextOutput = safeSum([outputTokens, output]);
-    const nextCache = cache === null ? cacheHitTokens : safeSum([cacheHitTokens, cache]);
-    if (nextInput === null || nextOutput === null || nextCache === null) return { ok: false, error: "invalid-response" };
-    inputTokens = nextInput;
-    outputTokens = nextOutput;
-    if (cache !== null) {
-      cacheHitTokens = nextCache;
-      hasCacheHit = true;
-    }
-    tokenRecords += 1;
-  }
-  if (tokenRecords === 0) return { ok: false, error: "empty-result" };
-  const totalTokens = safeSum([inputTokens, outputTokens]);
-  if (totalTokens === null) return { ok: false, error: "invalid-response" };
-  return {
-    ok: true,
-    value: {
-      inputTokens,
-      outputTokens,
-      totalTokens,
-      cacheHitTokens: hasCacheHit ? cacheHitTokens : null,
-      requestCount: null
-    }
-  };
-}
-function compareArkTotals(local, official) {
-  if (official.inputTokens === null || official.outputTokens === null || official.totalTokens === null) return false;
-  if (local.inputTokens !== official.inputTokens) return false;
-  if (local.outputTokens !== official.outputTokens) return false;
-  if (local.totalTokens !== official.totalTokens) return false;
-  if (official.cacheHitTokens !== null && local.cacheHitTokens !== official.cacheHitTokens) return false;
-  if (official.requestCount !== null && local.requestCount !== official.requestCount) return false;
-  return true;
-}
-function retryDelayMs(baseDelayMs, failedAttempts) {
-  if (baseDelayMs <= 0) return 0;
-  const multiplier = 2 ** Math.min(Math.max(0, failedAttempts), MAX_BACKOFF_EXPONENT);
-  return Math.min(Number.MAX_SAFE_INTEGER, baseDelayMs * multiplier);
-}
-function failureCode(error) {
-  if (error instanceof ArkRequestError) return error.code;
-  if (error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError")) return "timeout";
-  return "network-error";
-}
-function localTotals(usage) {
-  if (usage === null) {
-    return { inputTokens: null, outputTokens: null, totalTokens: null, cacheHitTokens: null, requestCount: null };
-  }
-  return {
-    inputTokens: usage.inputTokens,
-    outputTokens: usage.outputTokens,
-    totalTokens: usage.totalTokens,
-    cacheHitTokens: usage.cacheReadTokens,
-    requestCount: 1
-  };
-}
-function addLocalTotals(base, extra2) {
-  return {
-    inputTokens: (base.inputTokens ?? 0) + (extra2.inputTokens ?? 0),
-    outputTokens: (base.outputTokens ?? 0) + (extra2.outputTokens ?? 0),
-    totalTokens: (base.totalTokens ?? 0) + (extra2.totalTokens ?? 0),
-    cacheHitTokens: (base.cacheHitTokens ?? 0) + (extra2.cacheHitTokens ?? 0),
-    requestCount: (base.requestCount ?? 0) + (extra2.requestCount ?? 0)
-  };
-}
-var ArkReconciler = class {
-  constructor(config, fetchImpl = fetch, now = Date.now) {
-    this.config = config;
-    this.fetchImpl = fetchImpl;
-    this.now = now;
-    this.enabled = config.enableArkReconcile === true;
-    this.configured = config.arkAccessKeyId.trim().length > 0 && config.arkSecretAccessKey.trim().length > 0;
-  }
-  config;
-  fetchImpl;
-  now;
-  targets = /* @__PURE__ */ new Map();
-  timers = /* @__PURE__ */ new Map();
-  controllers = /* @__PURE__ */ new Map();
-  listeners = /* @__PURE__ */ new Set();
-  enabled;
-  configured;
-  disposed = false;
-  getState() {
-    if (!this.enabled) return { status: "disabled", targets: [] };
-    if (!this.configured) return { status: "unconfigured", targets: [] };
-    const targets = [...this.targets.values()].map((target) => ({
-      key: target.key,
-      scope: target.scope,
-      model: target.model,
-      periodKey: target.periodKey,
-      stepKeys: [...target.steps.keys()],
-      local: { ...target.local },
-      official: target.official === null ? null : { ...target.official },
-      status: target.status,
-      attempts: target.attempts,
-      maxAttempts: 1 + this.config.arkMaxRetry,
-      nextAttemptAt: target.nextAttemptAt,
-      error: target.error,
-      updatedAt: target.updatedAt
-    }));
-    if (targets.length === 0) return { status: "idle", targets };
-    const status = targets.some((target) => target.status === "waiting" || target.status === "querying") ? "pending" : targets.every((target) => target.status === "calibrated") ? "calibrated" : targets.some((target) => target.status === "mismatch") ? "mismatch" : "error";
-    return { status, targets };
-  }
-  /** Subscribe to state transitions for SSE/UI publication; never passes secrets. */
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-  notify() {
-    for (const listener of [...this.listeners]) {
-      try {
-        listener();
-      } catch {
-      }
-    }
-  }
-  /**
-   * Add one committed usage-bearing step to reconciliation.
-   * Real requestId -> single-request endpoint; absent -> day+model aggregate endpoint.
-   */
-  track(step) {
-    if (this.disposed || !this.enabled || !this.configured) return;
-    if (step.usage === null) return;
-    const model = step.model.trim();
-    if (model.length === 0) return;
-    const requestTime = step.time;
-    const endTime = step.time + (step.durationMs ?? 0);
-    if (!Number.isFinite(requestTime) || !Number.isFinite(endTime)) return;
-    const endClock = getBeijingClock(endTime);
-    const startClock = getBeijingClock(requestTime);
-    if (endClock === null || startClock === null) return;
-    const requestId = step.requestId?.trim() ?? "";
-    const isRequest = requestId.length > 0;
-    const key = isRequest ? `request:${step.key}` : `aggregate:${startClock.beijingDate}:${model}`;
-    const dueAt = endTime + Math.max(0, this.config.arkReconcileDelayMs);
-    const local = localTotals(step.usage);
-    const existing = this.targets.get(key);
-    if (existing !== void 0) {
-      if (existing.steps.has(step.key)) return;
-      existing.steps.set(step.key, step);
-      existing.local = isRequest ? local : addLocalTotals(existing.local, local);
-      existing.revision += 1;
-      const wasWaiting = existing.status === "waiting" && existing.nextAttemptAt !== null && existing.nextAttemptAt > this.now();
-      this.cancelActivity(key);
-      existing.attempts = 0;
-      existing.official = null;
-      existing.status = "waiting";
-      existing.error = null;
-      existing.nextAttemptAt = wasWaiting ? Math.max(existing.nextAttemptAt ?? 0, dueAt) : dueAt;
-      existing.updatedAt = null;
-      this.schedule(existing);
-      this.notify();
-      return;
-    }
-    const target = {
-      key,
-      scope: isRequest ? "request" : "aggregate",
-      model,
-      periodKey: isRequest ? requestId : startClock.beijingDate,
-      steps: /* @__PURE__ */ new Map([[step.key, step]]),
-      local,
-      official: null,
-      status: "waiting",
-      attempts: 0,
-      nextAttemptAt: dueAt,
-      error: null,
-      updatedAt: null,
-      revision: 1
-    };
-    this.targets.set(key, target);
-    this.schedule(target);
-    this.notify();
-  }
-  dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
-    for (const timer of this.timers.values()) clearTimeout(timer);
-    this.timers.clear();
-    for (const controller of this.controllers.values()) controller.abort();
-    this.controllers.clear();
-    this.listeners.clear();
-  }
-  cancelActivity(key) {
-    const timer = this.timers.get(key);
-    if (timer !== void 0) clearTimeout(timer);
-    this.timers.delete(key);
-    const controller = this.controllers.get(key);
-    if (controller !== void 0) controller.abort();
-    this.controllers.delete(key);
-  }
-  schedule(target) {
-    const existing = this.timers.get(target.key);
-    if (existing !== void 0) clearTimeout(existing);
-    this.timers.delete(target.key);
-    if (this.disposed || target.nextAttemptAt === null) return;
-    const wait = Math.min(MAX_TIMER_MS, Math.max(0, target.nextAttemptAt - this.now()));
-    const revision = target.revision;
-    const timer = setTimeout(() => {
-      this.timers.delete(target.key);
-      const current = this.targets.get(target.key);
-      if (this.disposed || current === void 0 || current.revision !== revision) return;
-      if (current.nextAttemptAt !== null && this.now() < current.nextAttemptAt) {
-        this.schedule(current);
-        return;
-      }
-      void this.execute(current.key, revision);
-    }, wait);
-    timer.unref?.();
-    this.timers.set(target.key, timer);
-  }
-  async execute(key, revision) {
-    const target = this.targets.get(key);
-    if (this.disposed || target === void 0 || target.revision !== revision) return;
-    target.status = "querying";
-    target.attempts += 1;
-    target.error = null;
-    target.nextAttemptAt = null;
-    this.notify();
-    const controller = new AbortController();
-    this.controllers.set(key, controller);
-    try {
-      const request = this.buildRequest(target);
-      const timeoutMs = Math.max(1, this.config.arkReconcileDelayMs);
-      const signal = typeof AbortSignal.any === "function" ? AbortSignal.any([controller.signal, AbortSignal.timeout(timeoutMs)]) : controller.signal;
-      const response = await this.fetchImpl(request.url, {
-        method: "POST",
-        headers: request.headers,
-        body: request.body,
-        signal
-      });
-      if (this.disposed || target.revision !== revision) return;
-      if (!response.ok) throw new ArkRequestError(`HTTP ${response.status}`);
-      let raw;
-      try {
-        raw = await response.json();
-      } catch {
-        throw new ArkRequestError("invalid-response");
-      }
-      if (this.disposed || target.revision !== revision) return;
-      const parsed = target.scope === "request" ? parseArkRequestUsage(raw) : parseArkAggregateUsage(raw, target.model);
-      if (!parsed.ok) throw new ArkRequestError(parsed.error);
-      target.official = parsed.value;
-      target.status = compareArkTotals(target.local, parsed.value) ? "calibrated" : "mismatch";
-      target.error = null;
-      target.updatedAt = this.now();
-      this.notify();
-    } catch (error) {
-      if (this.disposed || target.revision !== revision) return;
-      target.error = failureCode(error);
-      if (target.attempts <= this.config.arkMaxRetry) {
-        target.status = "waiting";
-        target.nextAttemptAt = this.now() + retryDelayMs(this.config.arkReconcileDelayMs, target.attempts);
-        this.schedule(target);
-        this.notify();
-      } else {
-        target.status = "error";
-        target.nextAttemptAt = null;
-        target.updatedAt = this.now();
-        this.notify();
-      }
-    } finally {
-      if (this.controllers.get(key) === controller) this.controllers.delete(key);
-    }
-  }
-  buildRequest(target) {
-    if (target.scope === "request") {
-      const step = [...target.steps.values()][0];
-      if (step === void 0) throw new ArkRequestError("invalid-request");
-      const endTime = step.time + (step.durationMs ?? 0);
-      const clock = getBeijingClock(endTime);
-      if (clock === null) throw new ArkRequestError("invalid-request");
-      const queryHour = `${clock.beijingDate} ${String(clock.hour).padStart(2, "0")}:00:00`;
-      const body2 = JSON.stringify({ QueryHour: queryHour, RequestID: target.periodKey });
-      return signArkRequest({
-        action: "GetInferenceRequestUsage",
-        body: body2,
-        accessKeyId: this.config.arkAccessKeyId.trim(),
-        secretAccessKey: this.config.arkSecretAccessKey.trim(),
-        now: new Date(this.now())
-      });
-    }
-    const date2 = target.periodKey;
-    const body = JSON.stringify({
-      QueryInterval: "Hour",
-      StartTime: date2,
-      EndTime: date2,
-      Filters: [{ Key: "ModelName", Values: [target.model] }]
-    });
-    return signArkRequest({
-      action: "GetInferenceUsage",
-      body,
-      accessKeyId: this.config.arkAccessKeyId.trim(),
-      secretAccessKey: this.config.arkSecretAccessKey.trim(),
-      now: new Date(this.now())
-    });
-  }
-};
-
-// src/api-balance.ts
-var BALANCE_ENDPOINT = "https://api.deepseek.com/user/balance";
-var HOST_KEY_REFERENCE = "DEEPSEEK_API_KEY";
-function isRecord2(value) {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-function normalizeKey(value) {
-  if (typeof value !== "string") return null;
-  const trimmed = value.trim();
-  if (trimmed.length === 0 || !/^[\x21-\x7E]+$/.test(trimmed)) return null;
-  return trimmed;
-}
-function readDecimalText(value) {
-  if (typeof value === "string") {
-    const trimmed = value.trim();
-    return trimmed.length === 0 ? null : trimmed;
-  }
-  if (typeof value === "number" && Number.isFinite(value)) return String(value);
-  return null;
-}
-function parseBalanceResponse(raw) {
-  if (!isRecord2(raw)) return null;
-  if (typeof raw.is_available !== "boolean" || !Array.isArray(raw.balance_infos)) return null;
-  const balances = [];
-  for (const item of raw.balance_infos) {
-    if (!isRecord2(item)) return null;
-    const currency = typeof item.currency === "string" ? item.currency.trim().toUpperCase() : "";
-    const totalBalance = readDecimalText(item.total_balance);
-    const grantedBalance = readDecimalText(item.granted_balance);
-    const toppedUpBalance = readDecimalText(item.topped_up_balance);
-    if (currency.length === 0 || totalBalance === null || grantedBalance === null || toppedUpBalance === null) return null;
-    balances.push({ currency, totalBalance, grantedBalance, toppedUpBalance });
-  }
-  return { isAvailable: raw.is_available, balances };
-}
-function emptyState(status, lastAttemptAt = null) {
-  return {
-    status,
-    isAvailable: null,
-    balances: [],
-    lastUpdatedAt: null,
-    lastAttemptAt,
-    error: null,
-    keySource: null
-  };
-}
-async function resolveBalanceKey(config, host) {
-  const configuredPluginKey = normalizeKey(config.deepseekApiKey);
-  if (typeof config.deepseekApiKey === "string" && config.deepseekApiKey.trim().length > 0) {
-    return configuredPluginKey === null ? null : { key: configuredPluginKey, source: "plugin-settings" };
-  }
-  const credentials = typeof host.get === "function" ? host.get("credentials") : void 0;
-  if (isRecord2(credentials) && typeof credentials.resolve === "function") {
-    try {
-      const resolve2 = credentials.resolve.bind(credentials);
-      const resolved = await resolve2(HOST_KEY_REFERENCE);
-      const rawValue = typeof resolved === "string" ? resolved : isRecord2(resolved) && typeof resolved.value === "string" ? resolved.value : void 0;
-      const key = normalizeKey(rawValue);
-      if (key !== null) return { key, source: "host-credential" };
-    } catch {
-    }
-  }
-  return null;
-}
-var BalanceMonitor = class {
-  constructor(config, host = {}, fetchImpl = fetch, now = Date.now) {
-    this.config = config;
-    this.host = host;
-    this.fetchImpl = fetchImpl;
-    this.now = now;
-    this.state = emptyState(config.enableBalance ? "waiting" : "disabled");
-  }
-  config;
-  host;
-  fetchImpl;
-  now;
-  state;
-  timer = null;
-  lifetime = new AbortController();
-  listeners = /* @__PURE__ */ new Set();
-  inFlight = null;
-  started = false;
-  disposed = false;
-  getState() {
-    return { ...this.state, balances: this.state.balances.map((item) => ({ ...item })) };
-  }
-  subscribe(listener) {
-    this.listeners.add(listener);
-    return () => {
-      this.listeners.delete(listener);
-    };
-  }
-  /** Start the interval and perform one immediate poll (or resolve to unconfigured without network). */
-  async start() {
-    if (this.started || this.disposed) return;
-    this.started = true;
-    if (!this.config.enableBalance) {
-      this.setState(emptyState("disabled"));
-      return;
-    }
-    this.timer = setInterval(() => {
-      void this.poll();
-    }, Math.max(1, this.config.balancePollingMs));
-    this.timer.unref?.();
-    await this.poll();
-  }
-  dispose() {
-    if (this.disposed) return;
-    this.disposed = true;
-    if (this.timer !== null) clearInterval(this.timer);
-    this.timer = null;
-    this.lifetime.abort();
-    this.listeners.clear();
-  }
-  setState(next) {
-    if (this.disposed) return;
-    this.state = next;
-    for (const listener of [...this.listeners]) {
-      try {
-        listener();
-      } catch {
-      }
-    }
-  }
-  async poll() {
-    if (this.disposed || !this.config.enableBalance) return;
-    if (this.inFlight !== null) {
-      await this.inFlight;
-      return;
-    }
-    const work = this.pollOnce();
-    this.inFlight = work;
-    try {
-      await work;
-    } finally {
-      if (this.inFlight === work) this.inFlight = null;
-    }
-  }
-  async pollOnce() {
-    const attemptAt = this.now();
-    const resolved = await resolveBalanceKey(this.config, this.host);
-    if (this.disposed) return;
-    if (resolved === null) {
-      this.setState(emptyState("unconfigured", attemptAt));
-      return;
-    }
-    const timeoutMs = Math.max(1, this.config.balancePollingMs);
-    const timeoutSignal = AbortSignal.timeout(timeoutMs);
-    const signal = typeof AbortSignal.any === "function" ? AbortSignal.any([this.lifetime.signal, timeoutSignal]) : timeoutSignal;
-    try {
-      const response = await this.fetchImpl(BALANCE_ENDPOINT, {
-        method: "GET",
-        headers: {
-          "Authorization": `Bearer ${resolved.key}`,
-          "Accept": "application/json"
-        },
-        signal
-      });
-      if (this.disposed) return;
-      if (!response.ok) {
-        if (response.status === 401 || response.status === 403) {
-          if (this.timer !== null) clearInterval(this.timer);
-          this.timer = null;
-          this.setState({
-            ...this.state,
-            status: "auth-denied",
-            error: "auth-denied",
-            lastAttemptAt: attemptAt,
-            keySource: resolved.source
-          });
-          return;
-        }
-        this.setState({
-          ...this.state,
-          status: "error",
-          error: `HTTP ${response.status}`,
-          lastAttemptAt: attemptAt,
-          keySource: resolved.source
-        });
-        return;
-      }
-      let raw;
-      try {
-        raw = await response.json();
-      } catch {
-        if (this.disposed) return;
-        this.setState({ ...this.state, status: "error", error: "invalid-response", lastAttemptAt: attemptAt, keySource: resolved.source });
-        return;
-      }
-      if (this.disposed) return;
-      const parsed = parseBalanceResponse(raw);
-      if (parsed === null) {
-        this.setState({ ...this.state, status: "error", error: "invalid-response", lastAttemptAt: attemptAt, keySource: resolved.source });
-        return;
-      }
-      this.setState({
-        status: "ready",
-        isAvailable: parsed.isAvailable,
-        balances: parsed.balances,
-        lastUpdatedAt: this.now(),
-        lastAttemptAt: attemptAt,
-        error: null,
-        keySource: resolved.source
-      });
-    } catch (error) {
-      if (this.disposed) return;
-      const timedOut = error instanceof Error && (error.name === "TimeoutError" || error.name === "AbortError");
-      this.setState({
-        ...this.state,
-        status: "error",
-        error: timedOut ? "timeout" : "network-error",
-        lastAttemptAt: attemptAt,
-        keySource: resolved.source
-      });
-    }
-  }
-};
-
 // src/normalizer.ts
 function isCount(value) {
   return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
 }
-function isRecord3(value) {
+function isRecord(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function optionalCount(raw, key) {
@@ -970,7 +275,7 @@ function optionalCount(raw, key) {
   return isCount(value) ? { ok: true, value } : { ok: false };
 }
 function normalizeUsage(raw) {
-  if (!isRecord3(raw)) return null;
+  if (!isRecord(raw)) return null;
   const uncachedInput = raw.inputTokens;
   const output = raw.outputTokens;
   if (!isCount(uncachedInput) || !isCount(output)) return null;
@@ -994,7 +299,7 @@ function normalizeUsage(raw) {
 function emptyAuxiliaryRequestCounts() {
   return { searchLlmRequests: 0, titleLlmRequests: 0 };
 }
-function isRecord4(value) {
+function isRecord2(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function readIndex(value) {
@@ -1010,8 +315,8 @@ function attemptOutcomeFromStream(stream) {
   if (!Array.isArray(stream)) return "other";
   for (let index = stream.length - 1; index >= 0; index -= 1) {
     const record = stream[index];
-    if (!isRecord4(record) || record.type !== "chunk" || !isRecord4(record.chunk)) continue;
-    if (record.chunk.type !== "finish" || !isRecord4(record.chunk.reason)) continue;
+    if (!isRecord2(record) || record.type !== "chunk" || !isRecord2(record.chunk)) continue;
+    if (record.chunk.type !== "finish" || !isRecord2(record.chunk.reason)) continue;
     const kind = record.chunk.reason.kind;
     if (kind === "error") return "error";
     if (kind === "aborted") return "aborted";
@@ -1112,7 +417,7 @@ var UsageCollector = class {
   applyEvent(session, state, event) {
     if (typeof event.type !== "string" || !Number.isFinite(event.time)) return;
     const id = String(session.id);
-    const data = isRecord4(event.data) ? event.data : null;
+    const data = isRecord2(event.data) ? event.data : null;
     if (event.type === "web/deepseek-search-llm-request" || event.type === "session/title-llm-request") {
       const clock = getBeijingClock(event.time);
       if (clock !== null) {
@@ -1192,8 +497,8 @@ var UsageCollector = class {
     const step = readIndex(data.step);
     if (turn === null || step === null) return;
     const id = String(session.id);
-    const message = isRecord4(data.message) ? data.message : null;
-    const source = message !== null && isRecord4(message.source) ? message.source : null;
+    const message = isRecord2(data.message) ? data.message : null;
+    const source = message !== null && isRecord2(message.source) ? message.source : null;
     const messageId = message === null ? null : readText(message.id);
     const model = source === null ? null : readText(source.model);
     const provider = source === null ? null : readText(source.provider);
@@ -2106,14 +1411,6 @@ var customPriceTableSchema = Schema.object({
 });
 var Config = Schema.object({
   displayCurrency: Schema.string().pattern(/^[A-Z]{3}$/).default("CNY").description("展示币种代码；只匹配同币种价格表，不换汇"),
-  balancePollingMs: Schema.number().step(1).min(1).default(3e5).description("DeepSeek 余额轮询间隔（毫秒）"),
-  enableBalance: Schema.boolean().default(true).description("是否允许查询 DeepSeek 余额；没有可用 Key 时不发请求"),
-  deepseekApiKey: Schema.string().default("").description("仅 Host 本地使用的 DeepSeek API Key；非空时始终优先使用本 Key，为空时才回退宿主 DEEPSEEK_API_KEY 凭据。"),
-  enableArkReconcile: Schema.boolean().default(false).description("是否启用火山方舟官方用量对账"),
-  arkAccessKeyId: Schema.string().default("").description("仅 Host 本地使用的火山引擎 Access Key ID，不进入客户端"),
-  arkSecretAccessKey: Schema.string().default("").description("仅 Host 本地使用的火山引擎 Secret Access Key，不进入客户端或日志"),
-  arkReconcileDelayMs: Schema.number().step(1).min(0).default(3e5).description("请求结束后首次对账的延迟（毫秒）"),
-  arkMaxRetry: Schema.number().step(1).min(0).max(100).default(6).description("火山方舟对账失败后的最大重试次数"),
   customPriceTables: Schema.array(customPriceTableSchema).default([]).description("自定义模型价格表；用于新增模型、币种或价格版本，同键时覆盖内置表"),
   panelPosition: Schema.string().pattern(/^(?:右下|左下|右上|左上)$/).default("右下").description("悬浮面板初始停靠角"),
   collapsed: Schema.boolean().default(false).description("悬浮面板初始是否折叠")
@@ -2134,7 +1431,7 @@ var UNPRICED_REASONS = /* @__PURE__ */ new Set([
   "invalid-price",
   "calendar-uncovered"
 ]);
-function isRecord5(value) {
+function isRecord3(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isNonNegativeInteger(value) {
@@ -2144,7 +1441,7 @@ function isAmountString(value) {
   return typeof value === "string" && /^(?:0|[1-9]\d*)$/.test(value);
 }
 function isRateTable(value) {
-  return isRecord5(value) && typeof value.cacheHit === "string" && typeof value.cacheMiss === "string" && typeof value.output === "string";
+  return isRecord3(value) && typeof value.cacheHit === "string" && typeof value.cacheMiss === "string" && typeof value.output === "string";
 }
 function parseAmount(value) {
   return isAmountString(value) ? BigInt(value) : null;
@@ -2188,7 +1485,7 @@ function quoteToStored(quote) {
   };
 }
 function storedToQuote(raw) {
-  if (!isRecord5(raw)) return null;
+  if (!isRecord3(raw)) return null;
   if (raw.status === "unpriced") {
     if (typeof raw.model !== "string" || typeof raw.currency !== "string") return null;
     if (typeof raw.reason !== "string" || !UNPRICED_REASONS.has(raw.reason)) return null;
@@ -2208,14 +1505,14 @@ function storedToQuote(raw) {
   if (raw.status !== "priced") return null;
   if (typeof raw.model !== "string" || typeof raw.currency !== "string" || typeof raw.beijingDate !== "string") return null;
   if (typeof raw.period !== "string" || !PERIODS.has(raw.period) || raw.calendarCovered !== true) return null;
-  if (!isRecord5(raw.priceVersion)) return null;
+  if (!isRecord3(raw.priceVersion)) return null;
   if (raw.priceVersion.source !== "builtin" && raw.priceVersion.source !== "custom") return null;
   if (typeof raw.priceVersion.model !== "string" || typeof raw.priceVersion.currency !== "string" || typeof raw.priceVersion.effectiveDate !== "string") return null;
-  if (!isRateTable(raw.unitRates) || !isRecord5(raw.breakdown)) return null;
+  if (!isRateTable(raw.unitRates) || !isRecord3(raw.breakdown)) return null;
   const amountMicros = parseAmount(raw.amountMicros);
   if (amountMicros === null) return null;
   const parseGroup = (value) => {
-    if (!isRecord5(value) || !isNonNegativeInteger(value.tokens)) return null;
+    if (!isRecord3(value) || !isNonNegativeInteger(value.tokens)) return null;
     const amount = parseAmount(value.amountMicros);
     return amount === null ? null : { tokens: value.tokens, amountMicros: amount };
   };
@@ -2246,7 +1543,7 @@ function storedToQuote(raw) {
   };
 }
 function errorCode(error) {
-  if (isRecord5(error) && typeof error.code === "string") return error.code;
+  if (isRecord3(error) && typeof error.code === "string") return error.code;
   if (error instanceof Error) return error.message === "invalid-ledger-format" ? error.message : "ledger-io-error";
   return "ledger-error";
 }
@@ -2312,14 +1609,14 @@ var PriceLockStore = class {
     try {
       text = readFileSync(this.filePath, "utf8");
     } catch (error) {
-      if (isRecord5(error) && error.code === "ENOENT") return;
+      if (isRecord3(error) && error.code === "ENOENT") return;
       this.readOnly = true;
       this.lastFailure = errorCode(error);
       return;
     }
     try {
       const parsed = JSON.parse(text);
-      if (!isRecord5(parsed) || parsed.version !== LEDGER_VERSION || !isRecord5(parsed.entries)) {
+      if (!isRecord3(parsed) || parsed.version !== LEDGER_VERSION || !isRecord3(parsed.entries)) {
         throw new Error("invalid-ledger-format");
       }
       const entries = /* @__PURE__ */ new Map();
@@ -2403,7 +1700,7 @@ function normalizeModelKey(model) {
 var MICRO_UNITS_PER_YUAN = 1000000n;
 var TOKENS_PER_MILLION = 1000000n;
 var HALF_MICRO_UNIT = 500000n;
-function isRecord6(value) {
+function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
 function isValidDate(value) {
@@ -2420,7 +1717,7 @@ function parseRate(value) {
   return BigInt(match[1]) * MICRO_UNITS_PER_YUAN + BigInt(fraction === "" ? "0" : fraction);
 }
 function parseRates(raw) {
-  if (!isRecord6(raw)) return null;
+  if (!isRecord4(raw)) return null;
   const cacheHit = parseRate(raw.cacheHit);
   const cacheMiss = parseRate(raw.cacheMiss);
   const output = parseRate(raw.output);
@@ -2435,7 +1732,7 @@ function buildCatalog(customTables) {
   ];
   for (const group of groups) {
     for (const table of group.tables) {
-      if (!isRecord6(table)) continue;
+      if (!isRecord4(table)) continue;
       if (typeof table.model !== "string" || table.model.length === 0) continue;
       if (typeof table.currency !== "string" || typeof table.effectiveDate !== "string") continue;
       if (!isValidDate(table.effectiveDate)) continue;
@@ -2457,7 +1754,7 @@ function buildCatalog(customTables) {
   return [...byIdentity.values()];
 }
 function validUsage(usage) {
-  if (!isRecord6(usage)) return false;
+  if (!isRecord4(usage)) return false;
   const fields = ["inputTokens", "cacheReadTokens", "cacheWriteTokens", "outputTokens", "totalTokens"];
   for (const field of fields) {
     const value = usage[field];
@@ -2666,7 +1963,6 @@ function stepView(step, ledger, currency, ledgerHealthy) {
 }
 function apply(ctx, config) {
   const ledger = new PriceLockStore(resolveLedgerPath());
-  const ark = new ArkReconciler(config);
   const collector = new UsageCollector(new UsageAggregator(), {
     onStepBooked(step) {
       try {
@@ -2681,14 +1977,9 @@ function apply(ctx, config) {
         ledger.lock(step.key, quoteToStored(quote));
       } catch {
       }
-      try {
-        ark.track(step);
-      } catch {
-      }
     }
   });
   collector.seed(ctx.sessions.list());
-  const balance = new BalanceMonitor(config, ctx);
   const currency = config.displayCurrency;
   const buildSnapshot = (sessionId) => {
     const liveSession = ctx.sessions.get(sessionId);
@@ -2771,9 +2062,7 @@ function apply(ctx, config) {
       session,
       related,
       today,
-      auxiliary,
-      balance: balance.getState(),
-      ark: ark.getState()
+      auxiliary
     };
   };
   const sseClients = /* @__PURE__ */ new Set();
@@ -2816,8 +2105,6 @@ function apply(ctx, config) {
     collector.handleEvent(session, event);
     scheduleBroadcast();
   });
-  const unsubscribeBalance = balance.subscribe(scheduleBroadcast);
-  const unsubscribeArk = ark.subscribe(scheduleBroadcast);
   ctx.effect(() => ctx.webServer.register({
     kind: "exact",
     path: SNAPSHOT_ROUTE,
@@ -2872,10 +2159,6 @@ function apply(ctx, config) {
     }
   }), "yufan: snapshot SSE route");
   ctx.effect(() => () => {
-    unsubscribeBalance();
-    unsubscribeArk();
-    balance.dispose();
-    ark.dispose();
     for (const client of [...sseClients]) {
       sseClients.delete(client);
       try {
@@ -2883,8 +2166,7 @@ function apply(ctx, config) {
       } catch {
       }
     }
-  }, "yufan: background read-only services and SSE clients");
-  void balance.start();
+  }, "yufan: SSE clients");
   const api = {
     version: VERSION,
     ensureSession(sessionId) {
@@ -2900,12 +2182,6 @@ function apply(ctx, config) {
     },
     isLedgerHealthy() {
       return ledger.healthy;
-    },
-    getBalanceState() {
-      return balance.getState();
-    },
-    getArkState() {
-      return ark.getState();
     }
   };
   ctx.provide("yufan", api);

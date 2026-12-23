@@ -5,8 +5,6 @@
  */
 
 import * as React from 'react'
-import type { ArkState } from '../src/api-ark.js'
-import type { BalanceState } from '../src/api-balance.js'
 import type { NormalizedUsage } from '../src/normalizer.js'
 
 export const SNAPSHOT_SCHEMA_VERSION = 1 as const
@@ -136,8 +134,6 @@ export interface YufanSnapshot {
     session: AuxiliaryRequestCounts
     today: AuxiliaryRequestCounts
   } | null
-  balance: BalanceState
-  ark: ArkState
 }
 
 export type ClientPhase = 'idle' | 'loading' | 'ready' | 'error'
@@ -179,7 +175,7 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 function isYufanSnapshotFor(value: unknown, sessionId: string): value is YufanSnapshot {
   if (!isRecord(value) || value.schemaVersion !== SNAPSHOT_SCHEMA_VERSION || value.sessionId !== sessionId) return false
-  if (!isRecord(value.panel) || !isRecord(value.balance) || !isRecord(value.ark)) return false
+  if (!isRecord(value.panel)) return false
   if (!isRecord(value.session) || value.session.sessionId !== sessionId) return false
   const session = value.session
   return isRecord(session.usage)

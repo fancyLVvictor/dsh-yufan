@@ -208,7 +208,7 @@ npm test
 ```
 
 - `build.mjs` 生成 `dist/index.js`（Host bundled ESM，包含 MIT 许可的 Schemastery 依赖）与 `dist/client.js`（CJS 包装进 `window.__ModuleLoader__.load`，external `react` 与共享基线 `@deepseek-ai/dsh-client-ui-primitives/client`；官方 `HoverCard` 不打包进鱼饭，由 DSH 在运行时提供）。
-- `npm test` 运行 6 个测试文件，共 38 项。覆盖 token 与金额格式化、回合/会话展示、未知模型提示、价格锁与别名、SSE 断线重连、覆盖口径（子代理合计／今日全部／辅助调用计数）及只读插件边界等用例。
+- `npm test` 运行 5 个测试文件，共 23 项：`tests/turn-badge.test.mjs`、`tests/snapshot-client.test.mjs`、`tests/coverage-rollup.test.mjs`、`tests/boundary-audit.test.mjs`、`tests/model-aliases.test.mjs`。覆盖 token 与金额格式化、回合/会话展示、未知模型提示、价格锁与别名、SSE 断线重连、覆盖口径（子代理合计／今日全部／辅助调用计数）及只读插件边界等用例。
 - `files` 分发内容为 `dist/index.js`、`dist/client.js`、`cordis.patch.yml`、`locale/*.json`、`icon.svg`、`README.md`、`LICENSE`；不包含任何密钥、账本或本地配置。
 - 插件行配置由 `cordis.patch.yml` 的 `id: yufan`、`name: dsh-yufan` 插入，默认 `config: {}` 由 schema 填充。
 
@@ -229,7 +229,7 @@ npm test
 - 新增可选的 `related` 快照字段与“含子代理合计”卡：按 DSH `origin: "subagent"` 的父子关系汇总当前 Host 已知的后代会话，不改写 ledger。
 - 新增可选的 `today` 快照字段与“今日已计量（全部会话）”卡：按北京时间汇总本机账本中全部会话的已定价金额、会话数、价格锁数与待配置数。
 - 新增 `auxiliary` 快照字段与次数警告：展示 `web/deepseek-search-llm-request`、`session/title-llm-request` 的本会话／今日计数，并明确它们没有响应 usage、未计入估算。
-- 补充覆盖口径文档与 Host/UI 测试；`npm test` 共 38 项。未修改 0.1.3 的价格表、价格锁算法与只读边界。
+- 补充覆盖口径文档与 Host/UI 测试；当时 `npm test` 共 38 项（后续 C5 收缩后为 23 项）。未修改 0.1.3 的价格表、价格锁算法与只读边界。
 
 ### 0.1.3 — 2026-12-18
 

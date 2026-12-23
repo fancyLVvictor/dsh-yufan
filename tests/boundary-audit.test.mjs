@@ -12,41 +12,14 @@ import path from 'node:path'
 import test from 'node:test'
 import { pathToFileURL } from 'node:url'
 import { createRequire } from 'node:module'
-import { buildSync } from 'esbuild'
 
 const require = createRequire(path.join(process.cwd(), 'package.json'))
 const { parse: parseAst } = require('@babel/parser')
 
-function loadTsModule(relativePath) {
-  const output = buildSync({
-    entryPoints: [path.join(process.cwd(), relativePath)],
-    bundle: true,
-    format: 'esm',
-    platform: 'node',
-    target: 'node24',
-    write: false,
-    logLevel: 'silent',
-  }).outputFiles[0].text
-  return import(`data:text/javascript;base64,${Buffer.from(output).toString('base64')}`)
-}
-
-const { BalanceMonitor } = await loadTsModule('src/api-balance.ts')
-const { ArkReconciler } = await loadTsModule('src/api-ark.ts')
 const hostPlugin = await import(pathToFileURL(path.join(process.cwd(), 'dist/index.js')).href)
 
-const sleep = ms => new Promise(resolve => setTimeout(resolve, ms))
-async function waitFor(predicate, message) {
-  for (let index = 0; index < 100; index += 1) {
-    if (predicate()) return
-    await sleep(5)
-  }
-  assert.fail(message)
-}
-
-const FAKE_DEEPSEEK_KEY = 'sk-test-balance-audit-not-a-real-key'
-const FAKE_AK = 'AKTEST_YUFAN_AUDIT_DO_NOT_USE'
-const FAKE_SK = 'SKTEST_YUFAN_AUDIT_DO_NOT_USE'
-const ALL_SECRETS = [FAKE_DEEPSEEK_KEY, FAKE_AK, FAKE_SK]
+const FAKE_SECRET = 'sk-test-yufan-audit-not-a-real-key'
+const ALL_SECRETS = [FAKE_SECRET]
 const SECRET_HEADER_MARKERS = ['Authorization', 'Signature=', 'X-Date', 'X-Content-Sha256', 'Bearer ']
 
 function assertNoSecretMaterial(value, secrets = ALL_SECRETS) {
@@ -54,156 +27,6 @@ function assertNoSecretMaterial(value, secrets = ALL_SECRETS) {
   for (const secret of secrets) assert.equal(text.includes(secret), false, 'credential material leaked into state/payload')
   for (const marker of SECRET_HEADER_MARKERS) assert.equal(text.includes(marker), false, `header material leaked: ${marker}`)
 }
-
-function balanceSuccess() {
-  return new Response(JSON.stringify({
-    is_available: true,
-    balance_infos: [{ currency: 'CNY', total_balance: '10.00', granted_balance: '1.00', topped_up_balance: '9.00' }],
-  }), { status: 200, headers: { 'content-type': 'application/json' } })
-}
-
-function stepFixture(overrides = {}) {
-  return {
-    key: 'session-boundary:assistant:1',
-    seq: 1,
-    messageId: 'message-boundary-1',
-    turn: 1,
-    step: 1,
-    time: Date.UTC(2026, 11, 18, 2, 0, 0), // 10:00 Asia/Shanghai, inside the peak window
-    provider: 'deepseek',
-    model: 'deepseek-flash',
-    usage: {
-      inputTokens: 100,
-      cacheReadTokens: 20,
-      cacheWriteTokens: 0,
-      outputTokens: 30,
-      totalTokens: 150,
-      reportedTotalTokens: 150,
-    },
-    durationMs: 1000,
-    interrupted: false,
-    requestId: null,
-    ...overrides,
-  }
-}
-
-test('network whitelist: DeepSeek balance is only an enabled GET to the exact official endpoint and secrets stay out of state', async () => {
-  const calls = []
-  const monitor = new BalanceMonitor(
-    { enableBalance: true, balancePollingMs: 60000, deepseekApiKey: FAKE_DEEPSEEK_KEY },
-    {},
-    async (url, init) => {
-      calls.push({ url: String(url), method: init.method, headers: { ...init.headers }, body: init.body })
-      return balanceSuccess()
-    },
-  )
-  await monitor.start()
-  try {
-    assert.equal(calls.length, 1)
-    assert.equal(calls[0].url, 'https://api.deepseek.com/user/balance')
-    assert.equal(calls[0].method, 'GET')
-    assert.equal(calls[0].headers.Authorization, `Bearer ${FAKE_DEEPSEEK_KEY}`)
-    assert.equal(calls[0].body, undefined)
-    const state = monitor.getState()
-    assert.equal(state.status, 'ready')
-    assert.equal(state.balances[0].totalBalance, '10.00')
-    assertNoSecretMaterial(state)
-  } finally {
-    monitor.dispose()
-  }
-})
-
-test('network whitelist: balance disabled makes no balance request', async () => {
-  let calls = 0
-  const monitor = new BalanceMonitor(
-    { enableBalance: false, balancePollingMs: 1000, deepseekApiKey: FAKE_DEEPSEEK_KEY },
-    {},
-    async () => { calls += 1; return balanceSuccess() },
-  )
-  await monitor.start()
-  try {
-    assert.equal(calls, 0)
-    assert.equal(monitor.getState().status, 'disabled')
-  } finally {
-    monitor.dispose()
-  }
-})
-
-test('network whitelist: Ark disabled makes no request even with credentials present', async () => {
-  const calls = []
-  const reconciler = new ArkReconciler({
-    enableArkReconcile: false,
-    arkAccessKeyId: FAKE_AK,
-    arkSecretAccessKey: FAKE_SK,
-    arkReconcileDelayMs: 0,
-    arkMaxRetry: 0,
-  }, async (url, init) => {
-    calls.push([String(url), init?.method])
-    return new Response('{}', { status: 200 })
-  })
-  try {
-    reconciler.track(stepFixture({ requestId: 'req-test-disabled' }))
-    await sleep(40)
-    assert.equal(calls.length, 0)
-    assert.deepEqual(reconciler.getState(), { status: 'disabled', targets: [] })
-  } finally {
-    reconciler.dispose()
-  }
-})
-
-test('network whitelist: Ark enabled sends only read-only Action values to the exact official host, and headers stay out of state', async () => {
-  const calls = []
-  const reconciler = new ArkReconciler({
-    enableArkReconcile: true,
-    arkAccessKeyId: FAKE_AK,
-    arkSecretAccessKey: FAKE_SK,
-    arkReconcileDelayMs: 0,
-    arkMaxRetry: 0,
-  }, async (url, init) => {
-    const parsed = new URL(String(url))
-    calls.push({
-      url: String(url), protocol: parsed.protocol, hostname: parsed.hostname, port: parsed.port,
-      pathname: parsed.pathname, action: parsed.searchParams.get('Action'), version: parsed.searchParams.get('Version'),
-      method: init.method, headers: { ...init.headers }, body: init.body,
-    })
-    // A minimal 200 envelope intentionally causes a sanitized parser error;
-    // maxRetry=0 makes this terminal, so only the two tracked requests occur.
-    return new Response(JSON.stringify({ Result: {} }), { status: 200, headers: { 'content-type': 'application/json' } })
-  })
-  try {
-    reconciler.track(stepFixture({ key: 'session-boundary:request-id', seq: 1, requestId: 'req-test-0001' }))
-    await waitFor(() => calls.length === 1, 'request-id reconciliation did not fire')
-    reconciler.track(stepFixture({ key: 'session-boundary:aggregate', seq: 2, requestId: null }))
-    await waitFor(() => calls.length === 2, 'aggregate reconciliation did not fire')
-
-    assert.deepEqual(calls.map(call => call.action).sort(), ['GetInferenceRequestUsage', 'GetInferenceUsage'])
-    for (const call of calls) {
-      assert.equal(call.protocol, 'https:')
-      assert.equal(call.hostname, 'ark.cn-beijing.volcengineapi.com')
-      assert.equal(call.port, '')
-      assert.equal(call.pathname, '/')
-      assert.equal(call.version, '2024-01-01')
-      assert.equal(call.method, 'POST')
-      assert.match(call.headers.Authorization, /^HMAC-SHA256 Credential=AKTEST_YUFAN_AUDIT_DO_NOT_USE\//)
-      assert.match(call.headers.Authorization, /SignedHeaders=content-type;host;x-content-sha256;x-date/)
-      assert.match(call.headers['X-Content-Sha256'], /^[0-9a-f]{64}$/)
-      assert.match(call.headers['X-Date'], /^\d{8}T\d{6}Z$/)
-    }
-    const requestById = calls.find(call => call.action === 'GetInferenceRequestUsage')
-    assert.deepEqual(Object.keys(JSON.parse(requestById.body)).sort(), ['QueryHour', 'RequestID'])
-    assert.equal(JSON.parse(requestById.body).RequestID, 'req-test-0001')
-    const aggregate = calls.find(call => call.action === 'GetInferenceUsage')
-    assert.deepEqual(JSON.parse(aggregate.body), {
-      QueryInterval: 'Hour', StartTime: '2026-12-18', EndTime: '2026-12-18',
-      Filters: [{ Key: 'ModelName', Values: ['deepseek-flash'] }],
-    })
-    const state = reconciler.getState()
-    assertNoSecretMaterial(state)
-    assert.equal(JSON.stringify(state).includes('req-test-0001'), true, 'the read-only request ID can remain in reconciliation state')
-  } finally {
-    reconciler.dispose()
-  }
-})
 
 test('zero-proxy plugin boundary: apply/unload uses only read-only sessions, events, snapshot routes, and the yufan service', async () => {
   const plugin = hostPlugin
@@ -244,10 +67,7 @@ test('zero-proxy plugin boundary: apply/unload uses only read-only sessions, eve
     },
   })
   const config = {
-    displayCurrency: 'CNY', balancePollingMs: 300000, enableBalance: false,
-    deepseekApiKey: FAKE_DEEPSEEK_KEY, enableArkReconcile: false,
-    arkAccessKeyId: FAKE_AK, arkSecretAccessKey: FAKE_SK,
-    arkReconcileDelayMs: 300000, arkMaxRetry: 0, customPriceTables: [], panelPosition: '右下', collapsed: false,
+    displayCurrency: 'CNY', customPriceTables: [], panelPosition: '右下', collapsed: false,
   }
   try {
     plugin.apply(ctx, config)
@@ -258,7 +78,7 @@ test('zero-proxy plugin boundary: apply/unload uses only read-only sessions, eve
     assert.equal(provides.length, 1)
     assert.equal(provides[0].name, 'yufan')
     const apiKeys = Object.keys(provides[0].api).sort()
-    assert.deepEqual(apiKeys, ['ensureSession', 'getArkState', 'getBalanceState', 'getPriceLock', 'getSessionUsage', 'isLedgerHealthy', 'version'])
+    assert.deepEqual(apiKeys, ['ensureSession', 'getPriceLock', 'getSessionUsage', 'isLedgerHealthy', 'version'])
     assert.equal(provides[0].api.version, plugin.VERSION)
 
     const allowedTop = new Set(['sessions', 'on', 'webServer', 'effect', 'provide', 'get'])
@@ -324,18 +144,17 @@ test('static AST audit: imports, ctx capabilities, actions, and outbound primiti
       }
     }
   }
-  assert.ok(files.length >= 15)
+  assert.ok(files.length >= 14)
 
   const allowedRuntimeModules = new Set([
     'react', '@deepseek-ai/schemastery', '@deepseek-ai/dsh-client-ui-primitives/client',
-    'node:crypto', 'node:fs', 'node:os', 'node:path',
+    'node:fs', 'node:os', 'node:path',
   ])
   const allowedTypeOnlyModules = new Set(['node:http'])
   const allowedCtxProps = new Set(['sessions', 'on', 'effect', 'webServer', 'provide', 'get', 'slots', 'inject'])
-  const allowedFetchFiles = new Set(['src/api-balance.ts', 'src/api-ark.ts', 'client/store.ts'])
+  const allowedFetchFiles = new Set(['client/store.ts'])
   const fetchFiles = new Set()
   const ctxProps = new Set()
-  const calledSignArkActions = []
   const dynamicImports = []
   const runtimeRequireCalls = []
   const forbiddenIdentifiers = new Set([
@@ -374,11 +193,6 @@ test('static AST audit: imports, ctx capabilities, actions, and outbound primiti
           } else {
             assert.ok(allowedRuntimeModules.has(specifier), `${relative}: runtime import outside allowlist: ${specifier}`)
           }
-          if (node.type === 'ImportDeclaration' && specifier === 'node:crypto') {
-            assert.equal(relative, 'src/api-ark.ts')
-            const names = node.specifiers.map(specifierNode => specifierNode.imported?.name).filter(Boolean).sort()
-            assert.deepEqual(names, ['createHash', 'createHmac'])
-          }
           if (node.type === 'ImportDeclaration' && specifier === 'node:fs') {
             assert.equal(relative, 'src/ledger-store.ts')
             const names = node.specifiers.map(specifierNode => specifierNode.imported?.name).filter(Boolean).sort()
@@ -393,13 +207,6 @@ test('static AST audit: imports, ctx capabilities, actions, and outbound primiti
       if (node.type === 'CallExpression' || node.type === 'NewExpression') {
         if (node.callee?.type === 'Import') dynamicImports.push(relative)
         if (node.callee?.type === 'Identifier' && node.callee.name === 'require') runtimeRequireCalls.push(relative)
-        if (node.callee?.type === 'Identifier' && node.callee.name === 'signArkRequest') {
-          const options = node.arguments?.[0]
-          assert.ok(options && options.type === 'ObjectExpression', `${relative}: signArkRequest options must be an object literal`)
-          const actionProperty = options.properties.find(property => property.type === 'ObjectProperty' && property.key?.type === 'Identifier' && property.key.name === 'action')
-          assert.ok(actionProperty && actionProperty.value?.type === 'StringLiteral', `${relative}: Ark action must be a static string literal`)
-          calledSignArkActions.push(actionProperty.value.value)
-        }
       }
       if (node.type === 'MemberExpression' && !node.computed
         && node.object?.type === 'Identifier' && node.object.name === 'ctx'
@@ -413,6 +220,5 @@ test('static AST audit: imports, ctx capabilities, actions, and outbound primiti
   assert.deepEqual([...ctxProps].filter(prop => !allowedCtxProps.has(prop)), [])
   assert.deepEqual(dynamicImports, [])
   assert.deepEqual(runtimeRequireCalls, [])
-  assert.deepEqual([...calledSignArkActions].sort(), ['GetInferenceRequestUsage', 'GetInferenceUsage'])
   assert.equal(files.some(file => /child_process/.test(path.relative(root, file))), false)
 })

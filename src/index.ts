@@ -20,8 +20,6 @@ import {
   type StepUsageRecord,
   type UsageMetrics,
 } from './aggregator.js'
-import { ArkReconciler, type ArkState } from './api-ark.js'
-import { BalanceMonitor, type BalanceState } from './api-balance.js'
 import { classifyBeijingPeak, getBeijingClock } from './calendar.js'
 import { UsageCollector, emptyAuxiliaryRequestCounts, type SessionEventLike, type SessionLike } from './collector.js'
 import { Config, type YufanConfig } from './config.js'
@@ -32,8 +30,6 @@ export { Config }
 export type { YufanConfig } from './config.js'
 export type { SessionUsage, TurnUsage, StepUsageRecord, UsageMetrics } from './aggregator.js'
 export type { NormalizedUsage, UsageTotals } from './normalizer.js'
-export type { BalanceState, BalanceInfo, BalanceStatus } from './api-balance.js'
-export type { ArkState, ArkTargetState, ArkTargetStatus, ArkOverallStatus, ArkTotals } from './api-ark.js'
 
 export const name = 'yufan'
 export const inject = ['sessions', 'webServer']
@@ -64,7 +60,6 @@ interface HostContext {
   on(event: 'session/event', listener: (session: SessionLike, event: SessionEventLike) => void): () => unknown
   provide(name: string, value: YufanApi): () => unknown
   effect(callback: () => void | (() => void), label?: string): () => unknown
-  get?(name: string): unknown
 }
 
 interface SseClient {
@@ -82,10 +77,6 @@ export interface YufanApi {
   getPriceLock(stepKey: string): StoredStepPrice | undefined
   /** Whether the host-local price-lock ledger loaded normally and is writable by policy. */
   isLedgerHealthy(): boolean
-  /** Host-local balance snapshot; never contains the API key. */
-  getBalanceState(): BalanceState
-  /** Host-local official reconciliation snapshot; never contains AK/SK. */
-  getArkState(): ArkState
 }
 
 function jsonResponse(body: unknown, status = 200): Response {
@@ -252,12 +243,11 @@ function stepView(
 }
 
 /**
- * Register the Host-only collector, service, persistence, optional pollers, and
+ * Register the Host-only collector, service, persistence, and
  * the two authenticated same-origin read-only Web routes.
  */
 export function apply(ctx: HostContext, config: YufanConfig): void {
   const ledger = new PriceLockStore(resolveLedgerPath())
-  const ark = new ArkReconciler(config)
   const collector = new UsageCollector(new UsageAggregator(), {
     onStepBooked(step) {
       try {
@@ -274,16 +264,10 @@ export function apply(ctx: HostContext, config: YufanConfig): void {
       } catch {
         // Leave this step unpriced (待配置) rather than guessing a price after a bookkeeping failure.
       }
-      try {
-        ark.track(step)
-      } catch {
-        // Reconciliation is optional and must never disturb the read-only event feed.
-      }
     },
   })
   collector.seed(ctx.sessions.list())
 
-  const balance = new BalanceMonitor(config, ctx)
   const currency = config.displayCurrency
 
   const buildSnapshot = (sessionId: string): YufanSnapshot | null => {
@@ -377,8 +361,6 @@ export function apply(ctx: HostContext, config: YufanConfig): void {
       related,
       today,
       auxiliary,
-      balance: balance.getState(),
-      ark: ark.getState(),
     }
   }
 
@@ -421,9 +403,6 @@ export function apply(ctx: HostContext, config: YufanConfig): void {
     collector.handleEvent(session, event)
     scheduleBroadcast()
   })
-
-  const unsubscribeBalance = balance.subscribe(scheduleBroadcast)
-  const unsubscribeArk = ark.subscribe(scheduleBroadcast)
 
   ctx.effect(() => ctx.webServer.register({
     kind: 'exact',
@@ -478,17 +457,11 @@ export function apply(ctx: HostContext, config: YufanConfig): void {
   }), 'yufan: snapshot SSE route')
 
   ctx.effect(() => () => {
-    unsubscribeBalance()
-    unsubscribeArk()
-    balance.dispose()
-    ark.dispose()
     for (const client of [...sseClients]) {
       sseClients.delete(client)
       try { client.res.end() } catch { /* already closed */ }
     }
-  }, 'yufan: background read-only services and SSE clients')
-
-  void balance.start()
+  }, 'yufan: SSE clients')
 
   const api: YufanApi = {
     version: VERSION,
@@ -505,12 +478,6 @@ export function apply(ctx: HostContext, config: YufanConfig): void {
     },
     isLedgerHealthy() {
       return ledger.healthy
-    },
-    getBalanceState() {
-      return balance.getState()
-    },
-    getArkState() {
-      return ark.getState()
     },
   }
   ctx.provide('yufan', api)

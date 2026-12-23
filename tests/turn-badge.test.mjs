@@ -245,8 +245,6 @@ function snapshot(turnByMessageMap) {
       ledgerHealthy: true,
       ...(turnByMessageMap === undefined ? {} : { turnByMessageId: turnByMessageMap }),
     },
-    balance: { status: 'disabled', isAvailable: null, balances: [], lastUpdatedAt: null, lastAttemptAt: null, error: null, keySource: null },
-    ark: { status: 'disabled', targets: [] },
   }
 }
 
@@ -612,77 +610,6 @@ test('DOM: tab stop, aria-describedby, focus opens details, blur and Escape clos
     }
     globalThis.fetch = originalFetch
     dw.close()
-  }
-})
-
-test('balance auth-denied panel copy follows keySource, stays single, and uses secondary tone', async () => {
-  const cases = [
-    {
-      keySource: 'host-credential',
-      expected: '当前为 DSH 应用托管凭据，DeepSeek 余额接口拒绝该凭据；Token 统计不受影响。如需余额，请在插件配置填写独立的 DeepSeek API Key（sk- 开头），保存后自动重试。',
-    },
-    {
-      keySource: 'plugin-settings',
-      expected: '配置的 DeepSeek API Key 无效或已过期（401/403），请更新后重试。',
-    },
-  ]
-  try {
-    for (const item of cases) {
-      const payload = snapshot(turnByMessageId)
-      payload.balance = {
-        status: 'auth-denied', isAvailable: null, balances: [], lastUpdatedAt: null,
-        lastAttemptAt: 1, error: 'auth-denied', keySource: item.keySource,
-      }
-      const { Side } = makeHarness(payload)
-      let renderer
-      await act(async () => {
-        renderer = TestRenderer.create(React.createElement(Side, {
-          sessionId: 's1',
-          useTabInfo: () => ({ tab: { visible: true, actions: { close() {} } } }),
-        }))
-        await new Promise(resolve => setTimeout(resolve, 20))
-      })
-      const section = renderer.root.find(node => node.props['data-yufan-section'] === 'balance')
-      const sectionText = textOf(section.children)
-      assert.ok(sectionText.includes(item.expected))
-      assert.equal(sectionText.includes('可用状态未知'), false)
-      assert.equal(sectionText.includes('未返回 balance_infos'), false)
-      const notice = renderer.root.find(node => node.props['data-yufan-balance-auth-error'] === 'true')
-      assert.equal(notice.props.style.color, 'var(--dsw-alias-label-secondary)')
-      await act(async () => { renderer.unmount() })
-    }
-  } finally {
-    globalThis.fetch = originalFetch
-  }
-})
-
-test('balance HTTP 5xx stays warning-toned, keeps prior balances and appends the history note', async () => {
-  try {
-    const payload = snapshot(turnByMessageId)
-    payload.balance = {
-      status: 'error', isAvailable: true,
-      balances: [{ currency: 'CNY', totalBalance: '12.34', grantedBalance: '0.00', toppedUpBalance: '12.34' }],
-      lastUpdatedAt: 1, lastAttemptAt: 2, error: 'HTTP 503', keySource: 'plugin-settings',
-    }
-    const { Side } = makeHarness(payload)
-    let renderer
-    await act(async () => {
-      renderer = TestRenderer.create(React.createElement(Side, {
-        sessionId: 's1',
-        useTabInfo: () => ({ tab: { visible: true, actions: { close() {} } } }),
-      }))
-      await new Promise(resolve => setTimeout(resolve, 20))
-    })
-    const section = renderer.root.find(node => node.props['data-yufan-section'] === 'balance')
-    const sectionText = textOf(section.children)
-    assert.ok(sectionText.includes('余额可用'))
-    assert.ok(sectionText.includes('CNY 12.34'))
-    const errorLine = renderer.root.find(node => node.props['data-yufan-balance-error'] === 'error')
-    assert.equal(errorLine.props.style.color, 'var(--dsw-alias-state-warn-primary)')
-    assert.match(textOf(errorLine.children), /查询失败：HTTP 503；上方为上次成功结果。/)
-    await act(async () => { renderer.unmount() })
-  } finally {
-    globalThis.fetch = originalFetch
   }
 })
 

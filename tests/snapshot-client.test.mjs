@@ -49,8 +49,6 @@ function fixture(sessionId, generatedAt, totalTokens = 100) {
       stepsByMessageId: {},
       ledgerHealthy: true,
     },
-    balance: { status: 'disabled' },
-    ark: { status: 'disabled', targets: [] },
   }
 }
 

@@ -6,8 +6,6 @@
  */
 
 import * as React from 'react'
-import type { ArkState, ArkTargetState } from '../src/api-ark.js'
-import { balanceAuthDeniedText, type BalanceState } from '../src/api-balance.js'
 import {
   ESTIMATE_LABEL,
   formatMicrosAsMoney,
@@ -480,181 +478,6 @@ function CoverageSummary({
   )
 }
 
-function balanceFailureText(error: string | null): string {
-  switch (error) {
-    case 'timeout':
-      return '查询超时'
-    case 'network-error':
-      return '网络错误'
-    case 'invalid-response':
-      return '响应格式异常'
-    default:
-      return error ?? '未知错误'
-  }
-}
-
-function BalanceSection({ balance }: { balance: BalanceState }): React.ReactElement {
-  const authDenied = balance.status === 'auth-denied' || balance.error === 'auth-denied'
-  const hasPreviousResult = balance.balances.length > 0
-  const errorColor = authDenied || balance.status === 'unconfigured'
-    ? 'var(--dsw-alias-label-secondary)'
-    : 'var(--dsw-alias-state-warn-primary)'
-  let content: React.ReactNode
-  if (balance.status === 'disabled') {
-    content = <span style={mutedStyle}>余额查询未启用。</span>
-  } else if (balance.status === 'unconfigured') {
-    content = <span style={mutedStyle}>余额待配置：没有可用的 DeepSeek API Key。</span>
-  } else if (balance.status === 'waiting') {
-    content = <span style={mutedStyle}>余额查询中…</span>
-  } else if (authDenied && !hasPreviousResult) {
-    content = (
-      <div data-yufan-balance-auth-error="true" style={{ color: 'var(--dsw-alias-label-secondary)', fontSize: '11px' }}>
-        {balanceAuthDeniedText(balance.keySource)}
-      </div>
-    )
-  } else {
-    const statusText = balance.isAvailable === true ? '余额可用' : balance.isAvailable === false ? '余额不可用' : '可用状态未知'
-    content = (
-      <>
-        <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 8px', alignItems: 'baseline' }}>
-          <span>{statusText}</span>
-          {balance.keySource === null ? null : (
-            <span style={smallMutedStyle}>
-              {balance.keySource === 'host-credential' ? '使用宿主凭据' : '使用插件配置 Key'}
-            </span>
-          )}
-        </div>
-        {balance.balances.length === 0 ? (
-          <div style={mutedStyle}>未返回 balance_infos。</div>
-        ) : (
-          balance.balances.map((item, index) => (
-            <div key={`${item.currency}-${index}`} style={{ fontVariantNumeric: 'tabular-nums' }}>
-              {item.currency} {item.totalBalance} <span style={smallMutedStyle}>（赠送 {item.grantedBalance} / 充值 {item.toppedUpBalance}）</span>
-            </div>
-          ))
-        )}
-        {balance.error !== null ? (
-          <div data-yufan-balance-error={balance.status} style={{ color: errorColor, fontSize: '11px' }}>
-            {authDenied ? balanceAuthDeniedText(balance.keySource) : `查询失败：${balanceFailureText(balance.error)}`}
-            {hasPreviousResult ? '；上方为上次成功结果。' : ''}
-          </div>
-        ) : null}
-      </>
-    )
-  }
-  return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: '3px' }} data-yufan-section="balance">
-      <div style={sectionTitleStyle}>账户余额</div>
-      {content}
-      <div style={smallMutedStyle}>币种分开展示，不相加、不换汇。</div>
-    </section>
-  )
-}
-
-function arkStatusText(status: ArkState['status'] | ArkTargetState['status']): string {
-  switch (status) {
-    case 'disabled':
-      return '未启用（默认关闭）'
-    case 'unconfigured':
-      return '待配置（缺少 AK/SK）'
-    case 'idle':
-      return '暂无请求'
-    case 'pending':
-      return '待回查 / 查询中'
-    case 'waiting':
-      return '待回查'
-    case 'querying':
-      return '查询中'
-    case 'calibrated':
-      return '已校准'
-    case 'mismatch':
-      return '有差异（双值并列）'
-    case 'error':
-      return '对账失败'
-  }
-}
-
-function arkStatusColor(status: ArkState['status'] | ArkTargetState['status']): string {
-  switch (status) {
-    case 'calibrated':
-      return 'var(--dsw-alias-state-success-primary)'
-    case 'mismatch':
-      return 'var(--dsw-alias-state-warn-primary)'
-    case 'error':
-      return 'var(--dsw-alias-state-error-primary)'
-    case 'pending':
-    case 'querying':
-      return 'var(--dsw-alias-brand-primary)'
-    default:
-      return 'var(--dsw-alias-label-secondary)'
-  }
-}
-
-function totalsText(totals: ArkTargetState['local']): string {
-  const parts = [
-    `总 ${totals.totalTokens === null ? '—' : formatTokens(totals.totalTokens)} token`,
-    `入 ${totals.inputTokens === null ? '—' : formatTokens(totals.inputTokens)}`,
-    `出 ${totals.outputTokens === null ? '—' : formatTokens(totals.outputTokens)}`,
-  ]
-  if (totals.requestCount !== null) parts.push(`${formatTokens(totals.requestCount)} 请求`)
-  if (totals.cacheHitTokens !== null) parts.push(`缓存命中 ${formatTokens(totals.cacheHitTokens)}`)
-  return parts.join(' · ')
-}
-
-function ArkTargetRow({ target }: { target: ArkTargetState }): React.ReactElement {
-  const color = arkStatusColor(target.status)
-  return (
-    <div style={{ borderTop: '1px solid var(--dsw-alias-border-l1)', paddingTop: '5px', display: 'flex', flexDirection: 'column', gap: '2px' }}>
-      <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px 8px', alignItems: 'baseline' }}>
-        <strong style={{ color }}>{arkStatusText(target.status)}</strong>
-        <span style={smallMutedStyle}>
-          {target.scope === 'request' ? `单请求 ${target.periodKey}` : `聚合 ${target.periodKey}`} · {target.model || '未报告模型'}
-        </span>
-      </div>
-      <div style={{ fontVariantNumeric: 'tabular-nums' }}>本地：{totalsText(target.local)}</div>
-      {target.official !== null ? (
-        <div style={{ fontVariantNumeric: 'tabular-nums' }}>官方：{totalsText(target.official)}</div>
-      ) : target.status === 'error' ? (
-        <div style={{ color: 'var(--dsw-alias-state-error-primary)', fontSize: '11px' }}>
-          官方值未取得：{target.attempts}/{target.maxAttempts} 次尝试失败（{target.error ?? '未知错误'}）。
-        </div>
-      ) : (
-        <div style={smallMutedStyle}>
-          官方值待回查：已尝试 {target.attempts}/{target.maxAttempts} 次。
-        </div>
-      )}
-      {target.official !== null && target.official.cacheHitTokens !== null ? (
-        <div style={smallMutedStyle}>官方缓存命中 {formatTokens(target.official.cacheHitTokens)} token。</div>
-      ) : null}
-    </div>
-  )
-}
-
-function ArkSection({ ark }: { ark: ArkState }): React.ReactElement {
-  const targets = [...ark.targets].reverse()
-  return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: '4px' }} data-yufan-section="ark">
-      <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px' }}>
-        <span style={sectionTitleStyle}>官方对账</span>
-        <span style={{ color: arkStatusColor(ark.status), fontWeight: 600 }}>{arkStatusText(ark.status)}</span>
-      </div>
-      {ark.status === 'disabled' ? <span style={mutedStyle}>在配置中开启 enableArkReconcile 后，才按上述官方端点回查。</span> : null}
-      {ark.status === 'unconfigured' ? <span style={mutedStyle}>需要 Host 本地配置 arkAccessKeyId 与 arkSecretAccessKey。</span> : null}
-      {ark.status === 'idle' ? <span style={mutedStyle}>尚无可对账的已提交 usage；对账不会改动本地账本与金额。</span> : null}
-      {targets.length > 0 ? (
-        <div style={{ display: 'flex', flexDirection: 'column', gap: '5px' }}>
-          {targets.map(target => <ArkTargetRow key={target.key} target={target} />)}
-        </div>
-      ) : null}
-      {targets.length > 0 ? (
-        <div style={smallMutedStyle}>
-          聚合接口的官方值为账号当日同模型全量口径，可能含其他调用；仅在字段一致时标记已校准，不覆盖本地值。
-        </div>
-      ) : null}
-    </section>
-  )
-}
-
 function turnStatusSummary(turn: TurnView): string {
   const bits = [`${formatTokens(turn.usage.requestCount)} 请求`]
   if (turn.usage.failedAttemptCount > 0) bits.push(`失败 ${formatTokens(turn.usage.failedAttemptCount)}`)
@@ -905,8 +728,6 @@ export function YufanSidePanel({
             currency={currency}
           />
 
-          <div style={sectionStyle}><BalanceSection balance={snapshot.balance} /></div>
-          <div style={sectionStyle}><ArkSection ark={snapshot.ark} /></div>
           <div style={sectionStyle}><TurnList session={snapshot.session} currency={currency} /></div>
 
           <div style={smallMutedStyle}>
