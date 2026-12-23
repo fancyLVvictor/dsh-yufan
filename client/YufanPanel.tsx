@@ -14,7 +14,10 @@ import {
   formatTokens,
   formatTokensPerSecond,
   useYufanSession,
+  type AuxiliaryRequestCounts,
   type CostView,
+  type DailyLedgerSummary,
+  type RelatedSessionSummary,
   type SessionView,
   type StepView,
   type TurnView,
@@ -396,6 +399,84 @@ function UsageCard({
       </div>
       {partialNote === null ? null : <div style={smallMutedStyle}>{partialNote}</div>}
     </div>
+  )
+}
+
+function auxiliaryText(counts: AuxiliaryRequestCounts): string {
+  const parts: string[] = []
+  if (counts.searchLlmRequests > 0) parts.push(`${formatTokens(counts.searchLlmRequests)} 次服务端联网搜索`)
+  if (counts.titleLlmRequests > 0) parts.push(`${formatTokens(counts.titleLlmRequests)} 次标题生成`)
+  return parts.join('、')
+}
+
+/**
+ * Optional additive snapshot fields:
+ * - related: current Session plus descendants explicitly marked origin=subagent;
+ * - today: all persisted price locks on the current Beijing date;
+ * - auxiliary: non-assistant model calls logged without response usage.
+ * Older hosts omit these fields, so the whole section degrades to nothing.
+ */
+function CoverageSummary({
+  related,
+  today,
+  auxiliary,
+  currency,
+}: {
+  related?: RelatedSessionSummary | null
+  today?: DailyLedgerSummary | null
+  auxiliary?: { session: AuxiliaryRequestCounts; today: AuxiliaryRequestCounts } | null
+  currency: string
+}): React.ReactElement | null {
+  const showRelated = related !== undefined && related !== null && related.subagentCount > 0
+  const showToday = today !== undefined && today !== null
+  const sessionAux = auxiliary?.session === undefined ? '' : auxiliaryText(auxiliary.session)
+  const todayAux = auxiliary?.today === undefined ? '' : auxiliaryText(auxiliary.today)
+  const auxiliaryParts: string[] = []
+  if (sessionAux.length > 0) auxiliaryParts.push(`本会话累计 ${sessionAux}`)
+  if (todayAux.length > 0) auxiliaryParts.push(`今日全部会话 ${todayAux}`)
+  if (!showRelated && !showToday && auxiliaryParts.length === 0) return null
+
+  return (
+    <section style={{ display: 'flex', flexDirection: 'column', gap: '6px' }} data-yufan-section="coverage">
+      {showRelated ? (
+        <div style={cardStyle} data-yufan-card="含子代理合计">
+          <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px' }}>
+            <strong style={{ fontSize: '13px' }}>含子代理合计</strong>
+            <span style={smallMutedStyle}>主会话 + {formatTokens(related.subagentCount)} 个子代理</span>
+          </div>
+          <div style={smallMutedStyle}>
+            总 {formatTokens(related.usage.totalTokens)} token（输入 {formatTokens(related.usage.inputTokens)} · 输出 {formatTokens(related.usage.outputTokens)}）
+          </div>
+          <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px', paddingTop: '2px', borderTop: '1px solid var(--dsw-alias-border-l1)' }}>
+            <span style={{ fontWeight: 600 }}>金额合计</span>
+            <CostValue cost={related.cost} currency={currency} />
+          </div>
+        </div>
+      ) : null}
+
+      {showToday ? (
+        <div style={cardStyle} data-yufan-card="今日已计量">
+          <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px' }}>
+            <strong style={{ fontSize: '13px' }}>今日已计量（全部会话）</strong>
+            <span style={smallMutedStyle}>{today.beijingDate} · 北京时间</span>
+          </div>
+          <div style={smallMutedStyle}>
+            覆盖 {formatTokens(today.sessionCount)} 个会话 · {formatTokens(today.requestCount)} 条价格锁
+            {today.cost.unpricedRequestCount > 0 ? `（${formatTokens(today.cost.unpricedRequestCount)} 条待配置）` : ''}
+          </div>
+          <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px', paddingTop: '2px', borderTop: '1px solid var(--dsw-alias-border-l1)' }}>
+            <span style={{ fontWeight: 600 }}>金额合计（本地估算）</span>
+            <CostValue cost={today.cost} currency={today.currency} />
+          </div>
+        </div>
+      ) : null}
+
+      {auxiliaryParts.length > 0 ? (
+        <div data-yufan-auxiliary-note="" style={{ ...smallMutedStyle, color: 'var(--dsw-alias-state-warn-primary)' }}>
+          未计入金额的辅助调用：{auxiliaryParts.join('；')}。这些调用没有响应 usage，鱼饭无法按 token 估价，实际账单可能包含其费用。
+        </div>
+      ) : null}
+    </section>
   )
 }
 
@@ -809,13 +890,20 @@ export function YufanSidePanel({
             />
             <UsageCard
               title="本会话"
-              subtitle={`共 ${formatTokens(session?.turns.length ?? 0)} 轮`}
+              subtitle={`仅当前会话自身 · 共 ${formatTokens(session?.turns.length ?? 0)} 轮`}
               usage={sessionUsage}
               cost={sessionCost}
               steps={session?.turns.flatMap(turn => turn.steps) ?? []}
               currency={currency}
             />
           </div>
+
+          <CoverageSummary
+            related={snapshot.related}
+            today={snapshot.today}
+            auxiliary={snapshot.auxiliary}
+            currency={currency}
+          />
 
           <div style={sectionStyle}><BalanceSection balance={snapshot.balance} /></div>
           <div style={sectionStyle}><ArkSection ark={snapshot.ark} /></div>
@@ -824,7 +912,7 @@ export function YufanSidePanel({
           <div style={smallMutedStyle}>
             金额均为本地估算，以官方账单为准；token 来自实时官方 usage，未覆盖或改写原始会话。
             <span style={{ display: 'block' }} data-yufan-coverage-note="">
-              覆盖范围：仅当前主会话已报告 usage 的 assistant/message；不含子会话；标题、搜索等无 usage 的辅助请求与失败尝试不计入 token。
+              覆盖范围：以下金额与估算只统计已报告 usage 的 assistant/message；含子代理合计按 DSH 的 subagent 父子关系汇总，今日已计量按北京时间读取全部价格锁。服务端搜索、标题生成等无 usage 的辅助调用及失败尝试不计入 token，实际账单可能更高。
             </span>
           </div>
         </div>

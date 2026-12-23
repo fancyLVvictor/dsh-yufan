@@ -14,6 +14,7 @@ import {
   type SessionUsage,
   type StepUsageRecord,
 } from './aggregator.js'
+import { getBeijingClock } from './calendar.js'
 import { normalizeUsage } from './normalizer.js'
 
 export interface SessionEventLike {
@@ -25,9 +26,24 @@ export interface SessionEventLike {
 
 export interface SessionLike {
   readonly id: string
+  /** DSH Session header metadata; only parentSession/origin are read for the optional subagent rollup. */
+  readonly header?: {
+    readonly parentSession?: string
+    readonly origin?: string
+  }
   readonly inheritedEventCount?: number
   isOwnSeq?: (seq: number) => boolean
   snapshotEvents?: () => readonly SessionEventLike[]
+}
+
+/** Auxiliary model calls whose DSH events have no response usage and therefore cannot be priced locally. */
+export interface AuxiliaryRequestCounts {
+  searchLlmRequests: number
+  titleLlmRequests: number
+}
+
+export function emptyAuxiliaryRequestCounts(): AuxiliaryRequestCounts {
+  return { searchLlmRequests: 0, titleLlmRequests: 0 }
 }
 
 export interface CollectorOptions {
@@ -80,6 +96,9 @@ export function attemptOutcomeFromStream(stream: unknown): AttemptOutcome {
 
 export class UsageCollector {
   private readonly states = new Map<string, CollectionState>()
+  private readonly auxiliaryBySession = new Map<string, AuxiliaryRequestCounts>()
+  private readonly auxiliaryByDate = new Map<string, AuxiliaryRequestCounts>()
+  private readonly lineage = new Map<string, { parentSession: string | null; origin: string | null }>()
 
   constructor(
     readonly aggregator: UsageAggregator = new UsageAggregator(),
@@ -95,12 +114,48 @@ export class UsageCollector {
     return this.aggregator.getSession(sessionId)
   }
 
+  /** Descendant sessions explicitly marked as subagent children of the given Session. */
+  getSubagentSessionIds(sessionId: string): string[] {
+    const children = new Map<string, string[]>()
+    for (const [id, info] of this.lineage) {
+      if (info.origin !== 'subagent' || info.parentSession === null) continue
+      const list = children.get(info.parentSession) ?? []
+      list.push(id)
+      children.set(info.parentSession, list)
+    }
+    const result: string[] = []
+    const seen = new Set<string>([sessionId])
+    const queue = [sessionId]
+    while (queue.length > 0) {
+      const parent = queue.shift()
+      if (parent === undefined) break
+      for (const child of children.get(parent) ?? []) {
+        if (seen.has(child)) continue
+        seen.add(child)
+        result.push(child)
+        queue.push(child)
+      }
+    }
+    return result
+  }
+
+  /** All auxiliary request events observed for one Session (replayed or live). */
+  getAuxiliaryCounts(sessionId: string): AuxiliaryRequestCounts {
+    return { ...(this.auxiliaryBySession.get(sessionId) ?? emptyAuxiliaryRequestCounts()) }
+  }
+
+  /** All auxiliary request events observed across known Sessions for one Beijing date. */
+  getAuxiliaryCountsForDate(beijingDate: string): AuxiliaryRequestCounts {
+    return { ...(this.auxiliaryByDate.get(beijingDate) ?? emptyAuxiliaryRequestCounts()) }
+  }
+
   /**
    * Rebuild one Session's own history from its durable snapshot if not seen yet.
    * Safe to call from a read path or the first live event for that Session.
    */
   ingestSession(session: SessionLike): void {
     const id = String(session.id)
+    this.rememberLineage(session)
     if (this.states.has(id)) return
 
     const state: CollectionState = { maxAppliedSeq: -1, stepStarts: new Map() }
@@ -121,6 +176,7 @@ export class UsageCollector {
   /** Handle one post-commit Cordis session/event callback. */
   handleEvent(session: SessionLike, event: SessionEventLike): void {
     const id = String(session.id)
+    this.rememberLineage(session)
     if (!this.states.has(id)) this.ingestSession(session)
     const state = this.states.get(id)
     if (state === undefined) return
@@ -141,6 +197,16 @@ export class UsageCollector {
     if (typeof event.type !== 'string' || !Number.isFinite(event.time)) return
     const id = String(session.id)
     const data = isRecord(event.data) ? event.data : null
+
+    if (event.type === 'web/deepseek-search-llm-request' || event.type === 'session/title-llm-request') {
+      const clock = getBeijingClock(event.time)
+      if (clock !== null) {
+        const field = event.type === 'web/deepseek-search-llm-request' ? 'searchLlmRequests' : 'titleLlmRequests'
+        this.incrementAuxiliary(this.auxiliaryBySession, id, field)
+        this.incrementAuxiliary(this.auxiliaryByDate, clock.beijingDate, field)
+      }
+      return
+    }
 
     switch (event.type) {
       case 'session/end-seed':
@@ -192,6 +258,27 @@ export class UsageCollector {
       default:
         return
     }
+  }
+
+  private rememberLineage(session: SessionLike): void {
+    const header = session.header
+    if (header === undefined || header === null) return
+    const parentSession = typeof header.parentSession === 'string' && header.parentSession.length > 0
+      ? header.parentSession
+      : null
+    const origin = typeof header.origin === 'string' && header.origin.length > 0 ? header.origin : null
+    if (parentSession === null && origin === null) return
+    this.lineage.set(String(session.id), { parentSession, origin })
+  }
+
+  private incrementAuxiliary(
+    target: Map<string, AuxiliaryRequestCounts>,
+    key: string,
+    field: keyof AuxiliaryRequestCounts,
+  ): void {
+    const counts = target.get(key) ?? emptyAuxiliaryRequestCounts()
+    counts[field] += 1
+    target.set(key, counts)
   }
 
   private bookAssistantMessage(

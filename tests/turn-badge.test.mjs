@@ -743,6 +743,62 @@ test('unknown-model detail note appears only for unpriced unknown-model steps an
   }
 })
 
+test('coverage summary shows subagent rollup, today all-session total, and unpriced auxiliary-call counts', async () => {
+  try {
+    const payload = snapshot(turnByMessageId)
+    payload.related = {
+      subagentCount: 4,
+      usage: usageView(265000, 2, {
+        inputTokens: 250000,
+        cacheReadTokens: 100000,
+        outputTokens: 15000,
+      }),
+      cost: costView('priced', '2984831', 2, 0),
+    }
+    payload.today = {
+      beijingDate: '2026-12-24',
+      currency: 'CNY',
+      cost: costView('partial', '3400000', 300, 10),
+      requestCount: 310,
+      sessionCount: 6,
+    }
+    payload.auxiliary = {
+      session: { searchLlmRequests: 57, titleLlmRequests: 0 },
+      today: { searchLlmRequests: 282, titleLlmRequests: 1 },
+    }
+    const { Side } = makeHarness(payload)
+    let renderer
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(Side, {
+        sessionId: 's1',
+        useTabInfo: () => ({ tab: { visible: true, actions: { close() {} } } }),
+      }))
+      await new Promise(resolve => setTimeout(resolve, 20))
+    })
+
+    const coverage = renderer.root.find(node => node.props['data-yufan-section'] === 'coverage')
+    const coverageText = textOf(coverage.children)
+    assert.ok(coverageText.includes('含子代理合计'))
+    assert.ok(coverageText.includes('主会话 + 4 个子代理'))
+    assert.ok(coverageText.includes('总 265,000 token（输入 250,000 · 输出 15,000）'))
+    assert.ok(coverageText.includes('¥2.984831'))
+    assert.ok(coverageText.includes('今日已计量（全部会话）'))
+    assert.ok(coverageText.includes('2026-12-24 · 北京时间'))
+    assert.ok(coverageText.includes('覆盖 6 个会话 · 310 条价格锁（10 条待配置）'))
+    assert.ok(coverageText.includes('¥3.40'))
+    const auxiliaryNote = coverage.find(node => node.props['data-yufan-auxiliary-note'] === '')
+    const auxiliaryText = textOf(auxiliaryNote.children)
+    assert.ok(auxiliaryText.includes('本会话累计 57 次服务端联网搜索'))
+    assert.ok(auxiliaryText.includes('今日全部会话 282 次服务端联网搜索、1 次标题生成'))
+    assert.ok(auxiliaryText.includes('没有响应 usage'))
+    assert.equal(auxiliaryNote.props.style.color, 'var(--dsw-alias-state-warn-primary)')
+
+    await act(async () => { renderer.unmount() })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
 test.after(() => {
   globalThis.fetch = originalFetch
 })

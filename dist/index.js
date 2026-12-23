@@ -15,6 +15,24 @@ function emptyUsageMetrics() {
     timedOutputTokens: 0
   };
 }
+function mergeUsageMetrics(metricsList) {
+  const merged = emptyUsageMetrics();
+  for (const metrics of metricsList) {
+    merged.inputTokens += metrics.inputTokens;
+    merged.cacheReadTokens += metrics.cacheReadTokens;
+    merged.cacheWriteTokens += metrics.cacheWriteTokens;
+    merged.outputTokens += metrics.outputTokens;
+    merged.totalTokens += metrics.totalTokens;
+    merged.requestCount += metrics.requestCount;
+    merged.unreportedUsageCount += metrics.unreportedUsageCount;
+    merged.failedAttemptCount += metrics.failedAttemptCount;
+    merged.abortedAttemptCount += metrics.abortedAttemptCount;
+    merged.otherAttemptCount += metrics.otherAttemptCount;
+    merged.durationMs += metrics.durationMs;
+    merged.timedOutputTokens += metrics.timedOutputTokens;
+  }
+  return merged;
+}
 function accumulate(metrics, usage, durationMs) {
   metrics.requestCount += 1;
   if (usage === null) {
@@ -973,6 +991,9 @@ function normalizeUsage(raw) {
 }
 
 // src/collector.ts
+function emptyAuxiliaryRequestCounts() {
+  return { searchLlmRequests: 0, titleLlmRequests: 0 };
+}
 function isRecord4(value) {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -1006,6 +1027,9 @@ var UsageCollector = class {
   aggregator;
   options;
   states = /* @__PURE__ */ new Map();
+  auxiliaryBySession = /* @__PURE__ */ new Map();
+  auxiliaryByDate = /* @__PURE__ */ new Map();
+  lineage = /* @__PURE__ */ new Map();
   /** Replay the child-owned durable history of every currently live Session once. */
   seed(sessions) {
     for (const session of sessions) this.ingestSession(session);
@@ -1013,12 +1037,45 @@ var UsageCollector = class {
   getSessionUsage(sessionId) {
     return this.aggregator.getSession(sessionId);
   }
+  /** Descendant sessions explicitly marked as subagent children of the given Session. */
+  getSubagentSessionIds(sessionId) {
+    const children = /* @__PURE__ */ new Map();
+    for (const [id, info] of this.lineage) {
+      if (info.origin !== "subagent" || info.parentSession === null) continue;
+      const list = children.get(info.parentSession) ?? [];
+      list.push(id);
+      children.set(info.parentSession, list);
+    }
+    const result = [];
+    const seen = /* @__PURE__ */ new Set([sessionId]);
+    const queue = [sessionId];
+    while (queue.length > 0) {
+      const parent = queue.shift();
+      if (parent === void 0) break;
+      for (const child of children.get(parent) ?? []) {
+        if (seen.has(child)) continue;
+        seen.add(child);
+        result.push(child);
+        queue.push(child);
+      }
+    }
+    return result;
+  }
+  /** All auxiliary request events observed for one Session (replayed or live). */
+  getAuxiliaryCounts(sessionId) {
+    return { ...this.auxiliaryBySession.get(sessionId) ?? emptyAuxiliaryRequestCounts() };
+  }
+  /** All auxiliary request events observed across known Sessions for one Beijing date. */
+  getAuxiliaryCountsForDate(beijingDate) {
+    return { ...this.auxiliaryByDate.get(beijingDate) ?? emptyAuxiliaryRequestCounts() };
+  }
   /**
    * Rebuild one Session's own history from its durable snapshot if not seen yet.
    * Safe to call from a read path or the first live event for that Session.
    */
   ingestSession(session) {
     const id = String(session.id);
+    this.rememberLineage(session);
     if (this.states.has(id)) return;
     const state = { maxAppliedSeq: -1, stepStarts: /* @__PURE__ */ new Map() };
     this.states.set(id, state);
@@ -1037,6 +1094,7 @@ var UsageCollector = class {
   /** Handle one post-commit Cordis session/event callback. */
   handleEvent(session, event) {
     const id = String(session.id);
+    this.rememberLineage(session);
     if (!this.states.has(id)) this.ingestSession(session);
     const state = this.states.get(id);
     if (state === void 0) return;
@@ -1055,6 +1113,15 @@ var UsageCollector = class {
     if (typeof event.type !== "string" || !Number.isFinite(event.time)) return;
     const id = String(session.id);
     const data = isRecord4(event.data) ? event.data : null;
+    if (event.type === "web/deepseek-search-llm-request" || event.type === "session/title-llm-request") {
+      const clock = getBeijingClock(event.time);
+      if (clock !== null) {
+        const field = event.type === "web/deepseek-search-llm-request" ? "searchLlmRequests" : "titleLlmRequests";
+        this.incrementAuxiliary(this.auxiliaryBySession, id, field);
+        this.incrementAuxiliary(this.auxiliaryByDate, clock.beijingDate, field);
+      }
+      return;
+    }
     switch (event.type) {
       case "session/end-seed":
         if (data?.inherited === true) state.stepStarts.clear();
@@ -1105,6 +1172,19 @@ var UsageCollector = class {
       default:
         return;
     }
+  }
+  rememberLineage(session) {
+    const header = session.header;
+    if (header === void 0 || header === null) return;
+    const parentSession = typeof header.parentSession === "string" && header.parentSession.length > 0 ? header.parentSession : null;
+    const origin = typeof header.origin === "string" && header.origin.length > 0 ? header.origin : null;
+    if (parentSession === null && origin === null) return;
+    this.lineage.set(String(session.id), { parentSession, origin });
+  }
+  incrementAuxiliary(target, key, field) {
+    const counts = target.get(key) ?? emptyAuxiliaryRequestCounts();
+    counts[field] += 1;
+    target.set(key, counts);
   }
   bookAssistantMessage(session, state, event, data) {
     if (data === null) return;
@@ -2200,6 +2280,14 @@ var PriceLockStore = class {
   get(stepKey2) {
     return this.entries.get(stepKey2);
   }
+  /** Read-only price locks whose request occurred on one Beijing calendar date. */
+  entriesForDate(beijingDate) {
+    const result = [];
+    for (const entry of this.entries) {
+      if (entry[1].beijingDate === beijingDate) result.push(entry);
+    }
+    return result;
+  }
   /**
    * Persist one new price decision. On a write failure the in-memory entry is
    * rolled back so callers cannot show a lock that did not survive restart.
@@ -2511,6 +2599,36 @@ function costView(steps, ledger, currency) {
     unpricedRequestCount: unpriced2
   };
 }
+function costViewFromPrices(prices, currency) {
+  let priced = 0;
+  let unpriced2 = 0;
+  let amount = 0n;
+  let cacheRead = 0n;
+  let cacheMissInput = 0n;
+  let output = 0n;
+  for (const lock of prices) {
+    if (lock.status === "priced" && lock.currency === currency) {
+      priced += 1;
+      amount += BigInt(lock.amountMicros);
+      cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros);
+      cacheMissInput += BigInt(lock.breakdown.cacheMissInput.amountMicros);
+      output += BigInt(lock.breakdown.output.amountMicros);
+    } else {
+      unpriced2 += 1;
+    }
+  }
+  const status = priced === 0 && unpriced2 === 0 ? "empty" : priced === 0 ? "unpriced" : unpriced2 === 0 ? "priced" : "partial";
+  return {
+    status,
+    currency,
+    amountMicros: priced > 0 ? amount.toString() : null,
+    cacheReadMicros: priced > 0 ? cacheRead.toString() : null,
+    cacheMissInputMicros: priced > 0 ? cacheMissInput.toString() : null,
+    outputMicros: priced > 0 ? output.toString() : null,
+    pricedRequestCount: priced,
+    unpricedRequestCount: unpriced2
+  };
+}
 function stepView(step, ledger, currency, ledgerHealthy) {
   const base = {
     key: step.key,
@@ -2641,6 +2759,38 @@ function apply(ctx, config) {
       turnByMessageId,
       ledgerHealthy: ledger.healthy
     };
+    const subagentIds = collector.getSubagentSessionIds(sessionId);
+    let related = null;
+    if (subagentIds.length > 0) {
+      const members = [usage, ...subagentIds.map((id) => collector.getSessionUsage(id))].filter((item) => item !== void 0);
+      const memberSteps = members.flatMap((item) => item.turns.flatMap((turn) => turn.steps));
+      related = {
+        subagentCount: subagentIds.length,
+        usage: usageView(mergeUsageMetrics(members)),
+        cost: costView(memberSteps, ledger, currency)
+      };
+    }
+    const todayDate = getBeijingClock(now)?.beijingDate ?? null;
+    let today = null;
+    if (todayDate !== null) {
+      const locks = ledger.entriesForDate(todayDate);
+      const sessionIds = /* @__PURE__ */ new Set();
+      for (const [key] of locks) {
+        const marker = key.lastIndexOf(":assistant:");
+        if (marker > 0) sessionIds.add(key.slice(0, marker));
+      }
+      today = {
+        beijingDate: todayDate,
+        currency,
+        cost: costViewFromPrices(locks.map(([, lock]) => lock), currency),
+        requestCount: locks.length,
+        sessionCount: sessionIds.size
+      };
+    }
+    const auxiliary = {
+      session: collector.getAuxiliaryCounts(sessionId),
+      today: todayDate === null ? emptyAuxiliaryRequestCounts() : collector.getAuxiliaryCountsForDate(todayDate)
+    };
     return {
       schemaVersion: 1,
       generatedAt: now,
@@ -2651,6 +2801,9 @@ function apply(ctx, config) {
         collapsed: config.collapsed
       },
       session,
+      related,
+      today,
+      auxiliary,
       balance: balance.getState(),
       ark: ark.getState()
     };

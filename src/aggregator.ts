@@ -89,6 +89,26 @@ export function emptyUsageMetrics(): UsageMetrics {
   }
 }
 
+/** Merge already-booked session metrics (for example a parent and its subagents) without changing any source state. */
+export function mergeUsageMetrics(metricsList: readonly UsageMetrics[]): UsageMetrics {
+  const merged = emptyUsageMetrics()
+  for (const metrics of metricsList) {
+    merged.inputTokens += metrics.inputTokens
+    merged.cacheReadTokens += metrics.cacheReadTokens
+    merged.cacheWriteTokens += metrics.cacheWriteTokens
+    merged.outputTokens += metrics.outputTokens
+    merged.totalTokens += metrics.totalTokens
+    merged.requestCount += metrics.requestCount
+    merged.unreportedUsageCount += metrics.unreportedUsageCount
+    merged.failedAttemptCount += metrics.failedAttemptCount
+    merged.abortedAttemptCount += metrics.abortedAttemptCount
+    merged.otherAttemptCount += metrics.otherAttemptCount
+    merged.durationMs += metrics.durationMs
+    merged.timedOutputTokens += metrics.timedOutputTokens
+  }
+  return merged
+}
+
 /** Accumulate one committed assistant/message into a metrics object. */
 function accumulate(metrics: UsageMetrics, usage: NormalizedUsage | null, durationMs: number | null): void {
   metrics.requestCount += 1

@@ -226,6 +226,15 @@ export class PriceLockStore {
     return this.entries.get(stepKey)
   }
 
+  /** Read-only price locks whose request occurred on one Beijing calendar date. */
+  entriesForDate(beijingDate: string): Array<readonly [string, StoredStepPrice]> {
+    const result: Array<readonly [string, StoredStepPrice]> = []
+    for (const entry of this.entries) {
+      if (entry[1].beijingDate === beijingDate) result.push(entry)
+    }
+    return result
+  }
+
   /**
    * Persist one new price decision. On a write failure the in-memory entry is
    * rolled back so callers cannot show a lock that did not survive restart.

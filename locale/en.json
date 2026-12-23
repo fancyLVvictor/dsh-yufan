@@ -1,6 +1,6 @@
 {
   "meta": {
     "title": "Yufan token meter",
-    "description": "Read-only token usage, peak/off-peak cost estimates, and per-step price details for the current turn and session. It never intercepts requests, alters messages, calls models, or proxies traffic. All amounts are local estimates; refer to official billing."
+    "description": "Read-only token usage and peak/off-peak estimates for the current turn, session, subagent rollup, and all metered sessions today, with explicit counts for unpriced auxiliary calls. It never intercepts requests, alters messages, calls models, or proxies traffic. All amounts are local estimates; refer to official billing."
   }
 }

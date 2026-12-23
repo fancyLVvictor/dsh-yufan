@@ -24,7 +24,7 @@
     "LICENSE"
   ],
   "scripts": {
-    "test": "node --test tests/turn-badge.test.mjs tests/snapshot-client.test.mjs tests/balance-monitor.test.mjs tests/boundary-audit.test.mjs tests/model-aliases.test.mjs",
+    "test": "node --test tests/turn-badge.test.mjs tests/snapshot-client.test.mjs tests/balance-monitor.test.mjs tests/coverage-rollup.test.mjs tests/boundary-audit.test.mjs tests/model-aliases.test.mjs",
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "build": "node build.mjs"
   },

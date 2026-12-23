@@ -1,6 +1,6 @@
 # 鱼饭 · dsh-yufan
 
-鱼饭是一个纯只读的 DeepSeek Harness（DSH）本地计量插件：订阅已提交的会话事件，按单次请求（step）归一 token，再聚合为轮次（turn）与当前会话，并按北京时间峰谷和本地价格表用整数微单位估算金额。
+鱼饭是一个纯只读的 DeepSeek Harness（DSH）本地计量插件：订阅已提交的会话事件，按单次请求（step）归一 token，再聚合为轮次（turn）与当前会话，并按北京时间峰谷和本地价格表用整数微单位估算金额。除当前会话自身外，它还展示已关联子代理的合计与北京时间今日全部会话的已计量估算，并明确标出无法估价的辅助调用次数。
 
 中文名 **鱼饭**，npm 包名 `dsh-yufan`，Cordis 服务名与导出服务 **`yufan`**（通过 `ctx.provide('yufan', api)` 注册）。
 
@@ -66,7 +66,7 @@
 - Host 监听 Cordis 事件 `session/event(session, event)`。
 - `assistant/message` 的载荷在 `event.data`：`{ turn, step, message, stream, usage?, interrupted? }`；模型来自身份字段 `message.source.provider` 与 `message.source.model`，消息 ID 为 `message.id`，usage 在 `event.data.usage`。
 - `assistant/attempt` 只保留 `{ turn, step, stream }`；在 `stream` 末尾的 `chunk.type === 'finish'` 读取 `reason.kind`，区分 `error`（失败）、`aborted`（取消）与其他。失败 attempt 不计 token、不计成功请求数。
-- 只有已提交 `assistant/message` 且其 `event.data.usage` 有效的结果才计入 token。会话标题的 `session/title-llm-request`、联网搜索的 `web/deepseek-search-llm-request`、`llm/retry` 调度记录没有可用的响应 usage，**不按 prompt 长度、消息数或 maxTokens 估算 token**；成功重试若最终提交了 `assistant/message`，按该消息的 usage 正常计入。
+- 只有已提交 `assistant/message` 且其 `event.data.usage` 有效的结果才计入 token。会话标题的 `session/title-llm-request`、联网搜索的 `web/deepseek-search-llm-request`、`llm/retry` 调度记录没有可用的响应 usage，**不按 prompt 长度、消息数或 maxTokens 估算 token**；成功重试若最终提交了 `assistant/message`，按该消息的 usage 正常计入。前两类事件会按会话与北京时间日期计数并显示为“未计入金额的辅助调用”，只提供次数，不伪造 token 或金额。
 - 只对 `session.isOwnSeq` 为真的事件计数，并按 `inheritedEventCount` 回退；`session/end-seed { inherited: true }` 会清理临时 step 计时。fork 的继承种子历史不重复计入子会话。
 - 以事件键与 `messageId` 双重去重；`usage` 缺失或非法时仍记录已提交请求数，但标记“未报告 usage”，不会伪造为 0 后仍当作完整合计。
 - 每个请求起点的 `step/start` 时刻作为峰谷判定与价格版本匹配的“请求发生时刻”；平均 tok/s 只统计有正耗时且有 usage 的成功步骤。
@@ -76,10 +76,11 @@
 
 ### 覆盖范围与已知边界
 
-- 快照和面板目前只聚合 **请求参数中的单个 `sessionId`**；没有把子 Agent 的 token 加到主 Agent，也没有“总计”合并视图。主会话的“本轮/本会话”数字不含 spawn 子会话。
-- Host 的根级 `session/event` 监听器会收到新创建的本地子 Session 的事件（运行时探针中，一个 spawn 子 Agent 完成后账本出现其独立 session 前缀并成功锁价）。但插件启动时只 `seed(ctx.sessions.list())` 当时仍在内存中的 Session；**已归档、已释放或插件启动前存在的子 Session 不会自动 replay**，因此历史轮次看不到它们。
-- 已完成子 Agent 的账本条目按自己的 Session id 保存，不会自动归并到父 Session。子 Agent 归属应以官方 `ctx.subagents.listDescendants(rootSessionId)` 的目录为准，不能用 cwd、模型、时间或路径猜测；该聚合和回填尚未实现。
-- 标题 LLM、联网搜索 LLM、UI 请求记录与 `llm/retry` 不生成模型回答，也没有可用响应 usage，不计入 token；`assistant/attempt` 只统计失败/取消次数，不贡献 token 或成功请求数。这些辅助请求也未展示单独的“未计费/未知”计数。
+- “本轮”和“本会话”两张卡仍只统计当前 `sessionId` 自身。快照额外提供可选的 `related`：当前会话加上 DSH 明确标记为 `origin: "subagent"` 且 `parentSession` 指向它的后代会话（可多层）。只有存在这样的子代理时才显示“含子代理合计”。普通 forks、`side`、`rewind` 或其他 `parentSession` 关系不会当作子代理并入。
+- 子代理归属只来自 `ctx.sessions.list()`／会话事件所带 DSH `Session.header` 的 `origin` 与 `parentSession`，不按 cwd、模型、时间或路径猜测。插件启动时 seed 当时仍在内存中的 Session 并随事件记录后续出现的子 Session；**未加载、已归档或已释放且没有被本 Host 观察到的子 Session 不会回填**，所以“含子代理合计”是当前实例已知范围的保守合计。
+- 已完成子 Agent 的账本条目按自己的 Session id 保存；`related` 只是读取快照时把这些已锁价步骤合并求和，不迁移或改写 ledger。子代理列表与合计可在快照间变化，不能替代官方账单。
+- 快照额外提供可选的 `today`：按当前北京时间日期读取本机 `ledger.json` 中所有会话的价格锁，按当前展示币种汇总已定价金额并统计覆盖会话数、价格锁数和待配置数。它只包含本机已有价格锁的 `assistant/message` 步骤，不包含没有价格锁的辅助调用，也不代表 DeepSeek 官方今日扣费。
+- `auxiliary.session` 与 `auxiliary.today` 分别给出当前会话累计、已知会话当日合计的 `web/deepseek-search-llm-request` 与 `session/title-llm-request` 次数。这些事件没有响应 usage，不能转换为 token 或金额；`llm/retry` 与 `assistant/attempt` 仍不贡献 token 或成功请求数。服务端搜索辅助调用由 DSH 独立发起，实际账单可能包含其输入／输出 token，因此实际扣费可以高于鱼饭估算。
 
 ### 动作行（TurnBadge）口径
 
@@ -173,7 +174,8 @@ Client 入口在 `client/index.tsx`，按官方插槽契约分三层：
   - 详情正文完整交给官方右侧栏的 DockKit 面板；宽高由右侧栏/宿主 flex 容器决定，不读写视口坐标，不使用 Portal/fixed。
   - 通过官方 `ctx.sidebarRightTabs.register({ id: "dsh-yufan", kind: "yufan", title, guide })` 注册页面类型；正文使用 `sidebar.right.pane.tab` 的标准 `useTabInfo()` 注入。
   - 组件根节点使用 `flex: 1 1 auto; height: 100%; min-height: 0; overflow: hidden`，仅内容 body 设置 `overflow-y: auto`；长明细不会撑破对话框，也不会出现面板内层独立列表滚动条。
-  - 含“本轮”“本会话”两张卡片（自适应换行）：未命中输入（含缓存写入）、缓存命中、输出的 token 与金额，模型名、峰谷标记、请求数、失败／取消次数、平均 tok/s、总输入与缓存写入说明。
+  - 含“本轮”“本会话”两张卡片（自适应换行）：未命中输入（含缓存写入）、缓存命中、输出的 token 与金额，模型名、峰谷标记、请求数、失败／取消次数、平均 tok/s、总输入与缓存写入说明。“本会话”明确标注为仅当前会话自身。
+  - 差异说明区：有关联子代理时显示“含子代理合计”；有账本记录时显示“今日已计量（全部会话）”；存在无 usage 的辅助调用时显示本会话与今日的次数警告。旧快照没有这些可选字段时不显示该区域。
   - 另有倒序每轮明细（最新在前）。
   - 面板头部显示实时/离线快照状态，并提供“收起”（调用官方 `sidebarRight.toggleExpanded()` 折叠侧栏但保留标签）与“关闭”（调用官方 `tab.actions.close()`）。按 `Esc` 或点击“关闭”后，焦点回到 composer dock 的鱼饭入口；再次点击入口打开/聚焦同一右侧栏标签。
   - 右侧栏为宿主管理的停靠面板，点击对话框其他区域不会自动关闭（这是与旧悬浮气泡不同的预期行为）；用户可通过 `Esc`、“关闭”、标签栏关闭控件或宿主折叠控件收起。
@@ -202,7 +204,7 @@ npm test
 ```
 
 - `build.mjs` 生成 `dist/index.js`（Host bundled ESM，包含 MIT 许可的 Schemastery 依赖）与 `dist/client.js`（CJS 包装进 `window.__ModuleLoader__.load`，external `react` 与共享基线 `@deepseek-ai/dsh-client-ui-primitives/client`；官方 `HoverCard` 不打包进鱼饭，由 DSH 在运行时提供）。
-- `npm test` 运行 5 个测试文件，共 36 项。覆盖 token 与金额格式化、回合/会话展示、未知模型提示、价格锁与别名、SSE 断线重连及只读插件边界等用例。
+- `npm test` 运行 6 个测试文件，共 38 项。覆盖 token 与金额格式化、回合/会话展示、未知模型提示、价格锁与别名、SSE 断线重连、覆盖口径（子代理合计／今日全部／辅助调用计数）及只读插件边界等用例。
 - `files` 分发内容为 `dist/index.js`、`dist/client.js`、`cordis.patch.yml`、`locale/*.json`、`icon.svg`、`README.md`、`LICENSE`；不包含任何密钥、账本或本地配置。
 - 插件行配置由 `cordis.patch.yml` 的 `id: yufan`、`name: dsh-yufan` 插入，默认 `config: {}` 由 schema 填充。
 
@@ -210,13 +212,20 @@ npm test
 
 - 节假日表需随国务院办公厅年度通知更新；超出现有年份范围时金额待配置，这是故意降级。
 - 未提供 usage 的已提交回复在 UI 中明确计数为“未报告 usage”，其 token 与金额无法补算。
-- 子代理（subagent）会话的用量当前未并入主会话统计。
+- 子代理合计只覆盖当前 Host 实例已知且被 DSH 标记为 `origin: "subagent"` 的后代会话；未加载或已释放的历史子会话不回填。
 - 插件安装前的历史会话不做回填，仅统计安装后采集到的事件。
-- 无 usage 的标题生成、联网搜索、纯重试等辅助请求不计 token 与金额，仅在详情中展示未报告/异常次数。
+- 无 usage 的标题生成、联网搜索、纯重试等辅助请求不计 token 与金额；标题生成和联网搜索只显示次数警告，纯重试仍只体现为已有异常计数。实际扣费可能包含服务端搜索辅助调用，不能仅凭鱼饭估算对平官方账单。
 - 账本没有跨进程写入锁，适合单 Host 进程内的 DSH 插件；读取到损坏账本时不会自动修复或覆盖。
 - 布局由官方右侧栏和 composer dock 决定；`panelPosition`、`collapsed` 为兼容保留的旧配置，不再用于定位或自定义拖拽。窗口缩放与窄窗口布局由宿主侧栏的官方响应式/全屏规则处理。
 
 ## 变更记录
+
+### 未发布 — 2026-12-24
+
+- 新增可选的 `related` 快照字段与“含子代理合计”卡：按 DSH `origin: "subagent"` 的父子关系汇总当前 Host 已知的后代会话，不改写 ledger。
+- 新增可选的 `today` 快照字段与“今日已计量（全部会话）”卡：按北京时间汇总本机账本中全部会话的已定价金额、会话数、价格锁数与待配置数。
+- 新增 `auxiliary` 快照字段与次数警告：展示 `web/deepseek-search-llm-request`、`session/title-llm-request` 的本会话／今日计数，并明确它们没有响应 usage、未计入估算。
+- 补充覆盖口径文档与 Host/UI 测试；`npm test` 共 38 项。未修改 0.1.3 的价格表、价格锁算法与只读边界。
 
 ### 0.1.3 — 2026-12-18
 

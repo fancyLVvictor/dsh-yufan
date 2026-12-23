@@ -101,12 +101,41 @@ export interface PublicPanelConfig {
   collapsed: boolean
 }
 
+/** DSH auxiliary model calls that are logged without a response usage record. */
+export interface AuxiliaryRequestCounts {
+  searchLlmRequests: number
+  titleLlmRequests: number
+}
+
+/** Current Session plus every descendant subagent Session known to this plugin instance. */
+export interface RelatedSessionSummary {
+  subagentCount: number
+  usage: UsageView
+  cost: CostView
+}
+
+/** Local estimates for all price-lock records on one Beijing calendar day. */
+export interface DailyLedgerSummary {
+  beijingDate: string
+  currency: string
+  cost: CostView
+  requestCount: number
+  sessionCount: number
+}
+
 export interface YufanSnapshot {
   schemaVersion: typeof SNAPSHOT_SCHEMA_VERSION
   generatedAt: number
   sessionId: string
   panel: PublicPanelConfig
   session: SessionView
+  /** Added after 0.1.3; optional so older cached fixtures and older hosts remain readable. */
+  related?: RelatedSessionSummary | null
+  today?: DailyLedgerSummary | null
+  auxiliary?: {
+    session: AuxiliaryRequestCounts
+    today: AuxiliaryRequestCounts
+  } | null
   balance: BalanceState
   ark: ArkState
 }

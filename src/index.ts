@@ -3,6 +3,8 @@
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import type {
   CostView,
+  DailyLedgerSummary,
+  RelatedSessionSummary,
   SessionView,
   StepView,
   TurnView,
@@ -13,14 +15,15 @@ import {
   UsageAggregator,
   averageTokensPerSecond,
   emptyUsageMetrics,
+  mergeUsageMetrics,
   type SessionUsage,
   type StepUsageRecord,
   type UsageMetrics,
 } from './aggregator.js'
 import { ArkReconciler, type ArkState } from './api-ark.js'
 import { BalanceMonitor, type BalanceState } from './api-balance.js'
-import { classifyBeijingPeak } from './calendar.js'
-import { UsageCollector, type SessionEventLike, type SessionLike } from './collector.js'
+import { classifyBeijingPeak, getBeijingClock } from './calendar.js'
+import { UsageCollector, emptyAuxiliaryRequestCounts, type SessionEventLike, type SessionLike } from './collector.js'
 import { Config, type YufanConfig } from './config.js'
 import { PriceLockStore, quoteToStored, resolveLedgerPath, type StoredStepPrice } from './ledger-store.js'
 import { priceUsage } from './pricing.js'
@@ -124,6 +127,44 @@ function costView(steps: readonly StepUsageRecord[], ledger: PriceLockStore, cur
     if (step.usage === null) continue
     const lock = ledger.get(step.key)
     if (lock?.status === 'priced' && lock.currency === currency) {
+      priced += 1
+      amount += BigInt(lock.amountMicros)
+      cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros)
+      cacheMissInput += BigInt(lock.breakdown.cacheMissInput.amountMicros)
+      output += BigInt(lock.breakdown.output.amountMicros)
+    } else {
+      unpriced += 1
+    }
+  }
+  const status: CostView['status'] = priced === 0 && unpriced === 0
+    ? 'empty'
+    : priced === 0
+      ? 'unpriced'
+      : unpriced === 0
+        ? 'priced'
+        : 'partial'
+  return {
+    status,
+    currency,
+    amountMicros: priced > 0 ? amount.toString() : null,
+    cacheReadMicros: priced > 0 ? cacheRead.toString() : null,
+    cacheMissInputMicros: priced > 0 ? cacheMissInput.toString() : null,
+    outputMicros: priced > 0 ? output.toString() : null,
+    pricedRequestCount: priced,
+    unpricedRequestCount: unpriced,
+  }
+}
+
+/** Same currency rules as costView, for persisted locks aggregated by Beijing date. */
+function costViewFromPrices(prices: readonly StoredStepPrice[], currency: string): CostView {
+  let priced = 0
+  let unpriced = 0
+  let amount = 0n
+  let cacheRead = 0n
+  let cacheMissInput = 0n
+  let output = 0n
+  for (const lock of prices) {
+    if (lock.status === 'priced' && lock.currency === currency) {
       priced += 1
       amount += BigInt(lock.amountMicros)
       cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros)
@@ -301,6 +342,43 @@ export function apply(ctx: HostContext, config: YufanConfig): void {
       turnByMessageId,
       ledgerHealthy: ledger.healthy,
     }
+    const subagentIds = collector.getSubagentSessionIds(sessionId)
+    let related: RelatedSessionSummary | null = null
+    if (subagentIds.length > 0) {
+      const members = [usage, ...subagentIds.map(id => collector.getSessionUsage(id))]
+        .filter((item): item is SessionUsage => item !== undefined)
+      const memberSteps = members.flatMap(item => item.turns.flatMap(turn => turn.steps))
+      related = {
+        subagentCount: subagentIds.length,
+        usage: usageView(mergeUsageMetrics(members)),
+        cost: costView(memberSteps, ledger, currency),
+      }
+    }
+
+    const todayDate = getBeijingClock(now)?.beijingDate ?? null
+    let today: DailyLedgerSummary | null = null
+    if (todayDate !== null) {
+      const locks = ledger.entriesForDate(todayDate)
+      const sessionIds = new Set<string>()
+      for (const [key] of locks) {
+        const marker = key.lastIndexOf(':assistant:')
+        if (marker > 0) sessionIds.add(key.slice(0, marker))
+      }
+      today = {
+        beijingDate: todayDate,
+        currency,
+        cost: costViewFromPrices(locks.map(([, lock]) => lock), currency),
+        requestCount: locks.length,
+        sessionCount: sessionIds.size,
+      }
+    }
+    const auxiliary = {
+      session: collector.getAuxiliaryCounts(sessionId),
+      today: todayDate === null
+        ? emptyAuxiliaryRequestCounts()
+        : collector.getAuxiliaryCountsForDate(todayDate),
+    }
+
     return {
       schemaVersion: 1,
       generatedAt: now,
@@ -311,6 +389,9 @@ export function apply(ctx: HostContext, config: YufanConfig): void {
         collapsed: config.collapsed,
       },
       session,
+      related,
+      today,
+      auxiliary,
       balance: balance.getState(),
       ark: ark.getState(),
     }
