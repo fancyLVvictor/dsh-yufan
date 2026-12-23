@@ -2567,66 +2567,56 @@ function usageView(metrics) {
     averageTokensPerSecond: averageTokensPerSecond(metrics)
   };
 }
-function costView(steps, ledger, currency) {
-  let priced = 0;
-  let unpriced2 = 0;
-  let amount = 0n;
-  let cacheRead = 0n;
-  let cacheMissInput = 0n;
-  let output = 0n;
-  for (const step of steps) {
-    if (step.usage === null) continue;
-    const lock = ledger.get(step.key);
-    if (lock?.status === "priced" && lock.currency === currency) {
-      priced += 1;
-      amount += BigInt(lock.amountMicros);
-      cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros);
-      cacheMissInput += BigInt(lock.breakdown.cacheMissInput.amountMicros);
-      output += BigInt(lock.breakdown.output.amountMicros);
-    } else {
-      unpriced2 += 1;
-    }
+function createCostTotals() {
+  return { priced: 0, unpriced: 0, amount: 0n, cacheRead: 0n, cacheMissInput: 0n, output: 0n };
+}
+function accumulateLock(totals, lock, currency) {
+  if (lock?.status === "priced" && lock.currency === currency) {
+    totals.priced += 1;
+    totals.amount += BigInt(lock.amountMicros);
+    totals.cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros);
+    totals.cacheMissInput += BigInt(lock.breakdown.cacheMissInput.amountMicros);
+    totals.output += BigInt(lock.breakdown.output.amountMicros);
+  } else {
+    totals.unpriced += 1;
   }
-  const status = priced === 0 && unpriced2 === 0 ? "empty" : priced === 0 ? "unpriced" : unpriced2 === 0 ? "priced" : "partial";
+}
+function finalizeCostView(totals, currency) {
+  const status = totals.priced === 0 && totals.unpriced === 0 ? "empty" : totals.priced === 0 ? "unpriced" : totals.unpriced === 0 ? "priced" : "partial";
   return {
     status,
     currency,
-    amountMicros: priced > 0 ? amount.toString() : null,
-    cacheReadMicros: priced > 0 ? cacheRead.toString() : null,
-    cacheMissInputMicros: priced > 0 ? cacheMissInput.toString() : null,
-    outputMicros: priced > 0 ? output.toString() : null,
-    pricedRequestCount: priced,
-    unpricedRequestCount: unpriced2
+    amountMicros: totals.priced > 0 ? totals.amount.toString() : null,
+    cacheReadMicros: totals.priced > 0 ? totals.cacheRead.toString() : null,
+    cacheMissInputMicros: totals.priced > 0 ? totals.cacheMissInput.toString() : null,
+    outputMicros: totals.priced > 0 ? totals.output.toString() : null,
+    pricedRequestCount: totals.priced,
+    unpricedRequestCount: totals.unpriced
   };
 }
-function costViewFromPrices(prices, currency) {
-  let priced = 0;
-  let unpriced2 = 0;
-  let amount = 0n;
-  let cacheRead = 0n;
-  let cacheMissInput = 0n;
-  let output = 0n;
-  for (const lock of prices) {
-    if (lock.status === "priced" && lock.currency === currency) {
-      priced += 1;
-      amount += BigInt(lock.amountMicros);
-      cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros);
-      cacheMissInput += BigInt(lock.breakdown.cacheMissInput.amountMicros);
-      output += BigInt(lock.breakdown.output.amountMicros);
-    } else {
-      unpriced2 += 1;
-    }
+function costView(steps, ledger, currency) {
+  const totals = createCostTotals();
+  for (const step of steps) {
+    if (step.usage === null) continue;
+    accumulateLock(totals, ledger.get(step.key), currency);
   }
-  const status = priced === 0 && unpriced2 === 0 ? "empty" : priced === 0 ? "unpriced" : unpriced2 === 0 ? "priced" : "partial";
+  return finalizeCostView(totals, currency);
+}
+function costViewFromPrices(prices, currency) {
+  const totals = createCostTotals();
+  for (const lock of prices) accumulateLock(totals, lock, currency);
+  return finalizeCostView(totals, currency);
+}
+function unpricedStepView(base, period, beijingDate, reason) {
   return {
-    status,
-    currency,
-    amountMicros: priced > 0 ? amount.toString() : null,
-    cacheReadMicros: priced > 0 ? cacheRead.toString() : null,
-    cacheMissInputMicros: priced > 0 ? cacheMissInput.toString() : null,
-    outputMicros: priced > 0 ? output.toString() : null,
-    pricedRequestCount: priced,
-    unpricedRequestCount: unpriced2
+    ...base,
+    period,
+    beijingDate,
+    effectiveDate: null,
+    priceStatus: "unpriced",
+    priceReason: reason,
+    amountMicros: null,
+    breakdown: null
   };
 }
 function stepView(step, ledger, currency, ledgerHealthy) {
@@ -2661,40 +2651,18 @@ function stepView(step, ledger, currency, ledgerHealthy) {
     };
   }
   if (lock?.status === "unpriced") {
-    return {
-      ...base,
-      period: lock.period,
-      beijingDate: lock.beijingDate,
-      effectiveDate: null,
-      priceStatus: "unpriced",
-      priceReason: lock.reason,
-      amountMicros: null,
-      breakdown: null
-    };
+    return unpricedStepView(base, lock.period, lock.beijingDate, lock.reason);
   }
   if (lock?.status === "priced") {
-    return {
-      ...base,
-      period: lock.period,
-      beijingDate: lock.beijingDate,
-      effectiveDate: null,
-      priceStatus: "unpriced",
-      priceReason: "currency-mismatch",
-      amountMicros: null,
-      breakdown: null
-    };
+    return unpricedStepView(base, lock.period, lock.beijingDate, "currency-mismatch");
   }
   const classification = classifyBeijingPeak(step.time);
-  return {
-    ...base,
-    period: classification?.period ?? null,
-    beijingDate: classification?.beijingDate ?? null,
-    effectiveDate: null,
-    priceStatus: "unpriced",
-    priceReason: step.usage === null ? "unreported-usage" : ledgerHealthy ? "missing-lock" : "ledger-unavailable",
-    amountMicros: null,
-    breakdown: null
-  };
+  return unpricedStepView(
+    base,
+    classification?.period ?? null,
+    classification?.beijingDate ?? null,
+    step.usage === null ? "unreported-usage" : ledgerHealthy ? "missing-lock" : "ledger-unavailable"
+  );
 }
 function apply(ctx, config) {
   const ledger = new PriceLockStore(resolveLedgerPath());

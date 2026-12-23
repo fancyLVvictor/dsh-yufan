@@ -64,10 +64,6 @@ function readIndex(value: unknown): number | null {
   return typeof value === 'number' && Number.isSafeInteger(value) && value >= 0 ? value : null
 }
 
-function readTime(value: unknown): number | null {
-  return typeof value === 'number' && Number.isFinite(value) ? value : null
-}
-
 function readText(value: unknown): string | null {
   return typeof value === 'string' && value.trim().length > 0 ? value : null
 }

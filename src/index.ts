@@ -115,81 +115,88 @@ function usageView(metrics: UsageMetrics): UsageView {
   }
 }
 
-/** Only priced locks in the current display currency join the amount; never relabel old currency values. */
-function costView(steps: readonly StepUsageRecord[], ledger: PriceLockStore, currency: string): CostView {
-  let priced = 0
-  let unpriced = 0
-  let amount = 0n
-  let cacheRead = 0n
-  let cacheMissInput = 0n
-  let output = 0n
-  for (const step of steps) {
-    if (step.usage === null) continue
-    const lock = ledger.get(step.key)
-    if (lock?.status === 'priced' && lock.currency === currency) {
-      priced += 1
-      amount += BigInt(lock.amountMicros)
-      cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros)
-      cacheMissInput += BigInt(lock.breakdown.cacheMissInput.amountMicros)
-      output += BigInt(lock.breakdown.output.amountMicros)
-    } else {
-      unpriced += 1
-    }
+interface CostTotals {
+  priced: number
+  unpriced: number
+  amount: bigint
+  cacheRead: bigint
+  cacheMissInput: bigint
+  output: bigint
+}
+
+function createCostTotals(): CostTotals {
+  return { priced: 0, unpriced: 0, amount: 0n, cacheRead: 0n, cacheMissInput: 0n, output: 0n }
+}
+
+function accumulateLock(totals: CostTotals, lock: StoredStepPrice | undefined, currency: string): void {
+  if (lock?.status === 'priced' && lock.currency === currency) {
+    totals.priced += 1
+    totals.amount += BigInt(lock.amountMicros)
+    totals.cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros)
+    totals.cacheMissInput += BigInt(lock.breakdown.cacheMissInput.amountMicros)
+    totals.output += BigInt(lock.breakdown.output.amountMicros)
+  } else {
+    totals.unpriced += 1
   }
-  const status: CostView['status'] = priced === 0 && unpriced === 0
+}
+
+function finalizeCostView(totals: CostTotals, currency: string): CostView {
+  const status: CostView['status'] = totals.priced === 0 && totals.unpriced === 0
     ? 'empty'
-    : priced === 0
+    : totals.priced === 0
       ? 'unpriced'
-      : unpriced === 0
+      : totals.unpriced === 0
         ? 'priced'
         : 'partial'
   return {
     status,
     currency,
-    amountMicros: priced > 0 ? amount.toString() : null,
-    cacheReadMicros: priced > 0 ? cacheRead.toString() : null,
-    cacheMissInputMicros: priced > 0 ? cacheMissInput.toString() : null,
-    outputMicros: priced > 0 ? output.toString() : null,
-    pricedRequestCount: priced,
-    unpricedRequestCount: unpriced,
+    amountMicros: totals.priced > 0 ? totals.amount.toString() : null,
+    cacheReadMicros: totals.priced > 0 ? totals.cacheRead.toString() : null,
+    cacheMissInputMicros: totals.priced > 0 ? totals.cacheMissInput.toString() : null,
+    outputMicros: totals.priced > 0 ? totals.output.toString() : null,
+    pricedRequestCount: totals.priced,
+    unpricedRequestCount: totals.unpriced,
   }
+}
+
+/** Only priced locks in the current display currency join the amount; never relabel old currency values. */
+function costView(steps: readonly StepUsageRecord[], ledger: PriceLockStore, currency: string): CostView {
+  const totals = createCostTotals()
+  for (const step of steps) {
+    if (step.usage === null) continue
+    accumulateLock(totals, ledger.get(step.key), currency)
+  }
+  return finalizeCostView(totals, currency)
 }
 
 /** Same currency rules as costView, for persisted locks aggregated by Beijing date. */
 function costViewFromPrices(prices: readonly StoredStepPrice[], currency: string): CostView {
-  let priced = 0
-  let unpriced = 0
-  let amount = 0n
-  let cacheRead = 0n
-  let cacheMissInput = 0n
-  let output = 0n
-  for (const lock of prices) {
-    if (lock.status === 'priced' && lock.currency === currency) {
-      priced += 1
-      amount += BigInt(lock.amountMicros)
-      cacheRead += BigInt(lock.breakdown.cacheRead.amountMicros)
-      cacheMissInput += BigInt(lock.breakdown.cacheMissInput.amountMicros)
-      output += BigInt(lock.breakdown.output.amountMicros)
-    } else {
-      unpriced += 1
-    }
-  }
-  const status: CostView['status'] = priced === 0 && unpriced === 0
-    ? 'empty'
-    : priced === 0
-      ? 'unpriced'
-      : unpriced === 0
-        ? 'priced'
-        : 'partial'
+  const totals = createCostTotals()
+  for (const lock of prices) accumulateLock(totals, lock, currency)
+  return finalizeCostView(totals, currency)
+}
+
+type StepViewBase = Omit<
+  StepView,
+  'period' | 'beijingDate' | 'effectiveDate' | 'priceStatus' | 'priceReason' | 'amountMicros' | 'breakdown'
+>
+
+function unpricedStepView(
+  base: StepViewBase,
+  period: StepView['period'],
+  beijingDate: string | null,
+  reason: string,
+): StepView {
   return {
-    status,
-    currency,
-    amountMicros: priced > 0 ? amount.toString() : null,
-    cacheReadMicros: priced > 0 ? cacheRead.toString() : null,
-    cacheMissInputMicros: priced > 0 ? cacheMissInput.toString() : null,
-    outputMicros: priced > 0 ? output.toString() : null,
-    pricedRequestCount: priced,
-    unpricedRequestCount: unpriced,
+    ...base,
+    period,
+    beijingDate,
+    effectiveDate: null,
+    priceStatus: 'unpriced',
+    priceReason: reason,
+    amountMicros: null,
+    breakdown: null,
   }
 }
 
@@ -230,40 +237,18 @@ function stepView(
     }
   }
   if (lock?.status === 'unpriced') {
-    return {
-      ...base,
-      period: lock.period,
-      beijingDate: lock.beijingDate,
-      effectiveDate: null,
-      priceStatus: 'unpriced',
-      priceReason: lock.reason,
-      amountMicros: null,
-      breakdown: null,
-    }
+    return unpricedStepView(base, lock.period, lock.beijingDate, lock.reason)
   }
   if (lock?.status === 'priced') {
-    return {
-      ...base,
-      period: lock.period,
-      beijingDate: lock.beijingDate,
-      effectiveDate: null,
-      priceStatus: 'unpriced',
-      priceReason: 'currency-mismatch',
-      amountMicros: null,
-      breakdown: null,
-    }
+    return unpricedStepView(base, lock.period, lock.beijingDate, 'currency-mismatch')
   }
   const classification = classifyBeijingPeak(step.time)
-  return {
-    ...base,
-    period: classification?.period ?? null,
-    beijingDate: classification?.beijingDate ?? null,
-    effectiveDate: null,
-    priceStatus: 'unpriced',
-    priceReason: step.usage === null ? 'unreported-usage' : ledgerHealthy ? 'missing-lock' : 'ledger-unavailable',
-    amountMicros: null,
-    breakdown: null,
-  }
+  return unpricedStepView(
+    base,
+    classification?.period ?? null,
+    classification?.beijingDate ?? null,
+    step.usage === null ? 'unreported-usage' : ledgerHealthy ? 'missing-lock' : 'ledger-unavailable',
+  )
 }
 
 /**
