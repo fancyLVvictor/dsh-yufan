@@ -4,6 +4,10 @@
 
 中文名 **鱼饭**，npm 包名 `dsh-yufan`，Cordis 服务名与导出服务 **`yufan`**（通过 `ctx.provide('yufan', api)` 注册）。
 
+## 调整日志
+
+每次调整后的版本日志位于 [`logs/`](logs/README.md)：当前版本见 [`logs/0.1.3.md`](logs/0.1.3.md)，历史版本回填见 [`logs/0.1.0.md`](logs/0.1.0.md)、[`logs/0.1.1.md`](logs/0.1.1.md)、[`logs/0.1.2.md`](logs/0.1.2.md)。这些日志记录版本、项目框架、修改文件、验证结果、数据边界和后续 AI 的阅读提示。
+
 ## 兼容锚点
 
 - DSH：`0.3.0-rc.4`（Desktop profile 实测，`engines.dsh` 为 `^0.3.0-rc.4`）。
