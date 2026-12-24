@@ -434,6 +434,16 @@ export function formatTokens(value: number | null | undefined): string {
   return new Intl.NumberFormat('zh-CN').format(value)
 }
 
+/** Format the cache-read share of input tokens; invalid inputs yield null. */
+export function formatCacheHitRate(
+  cacheReadTokens: number | null | undefined,
+  inputTokens: number | null | undefined,
+): string | null {
+  if (typeof cacheReadTokens !== 'number' || !Number.isFinite(cacheReadTokens) || cacheReadTokens < 0) return null
+  if (typeof inputTokens !== 'number' || !Number.isFinite(inputTokens) || inputTokens <= 0) return null
+  return (cacheReadTokens / inputTokens * 100).toFixed(1) + '%'
+}
+
 /**
  * Convert integer micro-yuan string to display money using BigInt only.
  * Invalid or missing micros returns "待配置"; no currency conversion happens.

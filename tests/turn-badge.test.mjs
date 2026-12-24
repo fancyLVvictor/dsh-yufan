@@ -288,7 +288,7 @@ function detailFor(renderer, turn, scope = 'turn') {
 }
 
 test('compact formatters: 万 tokens, BigInt cents, sub-cent positive amount', () => {
-  const { formatTokensInWan, formatMicrosAsMoneyShort, formatMicrosAsMoney, formatTokens } = plugin
+  const { formatTokensInWan, formatMicrosAsMoneyShort, formatMicrosAsMoney, formatTokens, formatCacheHitRate } = plugin
   assert.equal(formatTokensInWan(17230859), '1,723.09万')
   assert.equal(formatTokensInWan(8784953), '878.50万')
   assert.equal(formatTokensInWan(9999), '9,999')
@@ -302,6 +302,14 @@ test('compact formatters: 万 tokens, BigInt cents, sub-cent positive amount', (
   assert.equal(formatMicrosAsMoneyShort(null, 'CNY'), '待配置')
   assert.equal(formatMicrosAsMoney('976846', 'CNY'), '¥0.976846')
   assert.equal(formatTokens(17230859), '17,230,859')
+  assert.equal(formatCacheHitRate(994, 1000), '99.4%')
+  assert.equal(formatCacheHitRate(0, 1000), '0.0%')
+  assert.equal(formatCacheHitRate(1000, 1000), '100.0%')
+  assert.equal(formatCacheHitRate(1, 3), '33.3%')
+  assert.equal(formatCacheHitRate(2, 3), '66.7%')
+  assert.equal(formatCacheHitRate(500, 0), null)
+  assert.equal(formatCacheHitRate(undefined, 1000), null)
+  assert.equal(formatCacheHitRate(100, undefined), null)
 })
 
 test('default badges are compact; hover-card markup and aria keep exact turn 7/18 details', async () => {

@@ -8,6 +8,7 @@
 import * as React from 'react'
 import {
   ESTIMATE_LABEL,
+  formatCacheHitRate,
   formatMicrosAsMoney,
   formatTokens,
   formatTokensPerSecond,
@@ -269,7 +270,7 @@ function useActiveSessionId(source: ActiveSessionSource): string | null {
 }
 
 function EstimateTag(): React.ReactElement {
-  return <span style={estimateStyle}>（{ESTIMATE_LABEL}）</span>
+  return <span style={estimateStyle} title={ESTIMATE_LABEL}>估算</span>
 }
 
 function CostValue({ cost, currency }: { cost: CostView; currency: string }): React.ReactElement {
@@ -333,7 +334,6 @@ function TokenAmountRow({
       <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{formatTokens(tokens)} token</span>
       <span style={{ ...amountStyle, textAlign: 'right' }}>
         {typeof micros === 'string' ? formatMicrosAsMoney(micros, currency) : '待配置'}
-        <EstimateTag />
       </span>
     </div>
   )
@@ -355,6 +355,7 @@ function UsageCard({
   currency: string
 }): React.ReactElement {
   const missTokens = Math.max(0, usage.inputTokens - usage.cacheReadTokens)
+  const cacheHitRate = formatCacheHitRate(usage.cacheReadTokens, usage.inputTokens)
   const attempts = []
   if (usage.failedAttemptCount > 0) attempts.push(`失败 ${formatTokens(usage.failedAttemptCount)}`)
   if (usage.abortedAttemptCount > 0) attempts.push(`取消 ${formatTokens(usage.abortedAttemptCount)}`)
@@ -384,7 +385,7 @@ function UsageCard({
         <TokenAmountRow label="输出" tokens={usage.outputTokens} micros={cost.outputMicros} currency={currency} />
       </div>
       <div style={smallMutedStyle}>
-        总输入 {formatTokens(usage.inputTokens)} token · 缓存写入 {formatTokens(usage.cacheWriteTokens)} token（已含在总输入内，不单独计价）
+        总输入 {formatTokens(usage.inputTokens)} token{cacheHitRate !== null ? ` · 缓存命中率 ${cacheHitRate}` : ''}{usage.cacheWriteTokens > 0 ? ` · 缓存写入 ${formatTokens(usage.cacheWriteTokens)} token（已含在总输入内，不单独计价）` : ''}
       </div>
       {usage.unreportedUsageCount > 0 ? (
         <div data-yufan-unreported-note="" style={{ color: 'var(--dsw-alias-label-secondary)', fontSize: '11px' }}>
@@ -463,7 +464,7 @@ function CoverageSummary({
             {today.cost.unpricedRequestCount > 0 ? `（${formatTokens(today.cost.unpricedRequestCount)} 条待配置）` : ''}
           </div>
           <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px', paddingTop: '2px', borderTop: '1px solid var(--dsw-alias-border-l1)' }}>
-            <span style={{ fontWeight: 600 }}>金额合计（本地估算）</span>
+            <span style={{ fontWeight: 600 }}>金额合计</span>
             <CostValue cost={today.cost} currency={today.currency} />
           </div>
         </div>

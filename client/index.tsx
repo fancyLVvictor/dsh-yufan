@@ -12,6 +12,7 @@ import { YufanClient } from './store.js'
 import { TurnBadge } from './TurnBadge.js'
 
 export {
+  formatCacheHitRate,
   formatMicrosAsMoney,
   formatMicrosAsMoneyShort,
   formatTokens,
