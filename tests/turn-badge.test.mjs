@@ -331,7 +331,8 @@ test('default badges are compact; hover-card markup and aria keep exact turn 7/1
     assert.equal(badge7.props.tabIndex, 0)
     assert.equal(badge7.props.role, 'note')
     assert.equal(badge7.props.title, undefined)
-    assert.equal(textOf(badge7.children), '鱼饭¥0.36 估算')
+    assert.equal(textOf(badge7.children), '¥0.36 估算')
+    assert.equal(textOf(badge7.children).includes('鱼饭'), false)
     assert.match(badge7.props['aria-label'], /^鱼饭 ¥0\.36 估算。/)
     assert.match(badge7.props['aria-label'], /本轮总 token：3,935,683 token。/)
     assert.match(badge7.props['aria-label'], /精确估算金额：¥0\.362034。/)
@@ -357,7 +358,7 @@ test('default badges are compact; hover-card markup and aria keep exact turn 7/1
     assert.doesNotMatch(card7Text, /393\.57万/)
 
     const badge18 = badgeFor(renderer, 18)
-    assert.equal(textOf(badge18.children), '鱼饭¥1.44 估算')
+    assert.equal(textOf(badge18.children), '¥1.44 估算')
     assert.match(badge18.props['aria-label'], /^鱼饭 ¥1\.44 估算。/)
     assert.match(badge18.props['aria-label'], /本轮总 token：29,290,898 token。/)
     const card18Text = textOf(detailFor(renderer, 18).children)
@@ -368,7 +369,7 @@ test('default badges are compact; hover-card markup and aria keep exact turn 7/1
     ]) assert.ok(card18Text.includes(expected), `card18 missing ${expected}`)
 
     const badgeBig = badgeFor(renderer, 22)
-    assert.equal(textOf(badgeBig.children), '鱼饭¥0.98 估算')
+    assert.equal(textOf(badgeBig.children), '¥0.98 估算')
     assert.match(badgeBig.props['aria-label'], /^鱼饭 ¥0\.98 估算。/)
     const cardBigText = textOf(detailFor(renderer, 22).children)
     assert.ok(cardBigText.includes('17,230,859 token'))
@@ -405,7 +406,7 @@ test('partial, unpriced, unreported and ambiguous states stay explicit in compac
     })
 
     const partial = badgeFor(renderer, 19)
-    assert.equal(textOf(partial.children), '鱼饭已计 <¥0.01 估算（部分）')
+    assert.equal(textOf(partial.children), '已计 <¥0.01 估算（部分）')
     assert.match(partial.props['aria-label'], /^鱼饭 已计 <¥0\.01 估算（部分）。/)
     const partialText = textOf(detailFor(renderer, 19).children)
     assert.ok(partialText.includes('已计 ¥0.0005（部分待配置）'))
@@ -413,7 +414,7 @@ test('partial, unpriced, unreported and ambiguous states stay explicit in compac
     assert.match(partial.props['aria-label'], /部分待配置/)
 
     const unpriced = badgeFor(renderer, 20)
-    assert.equal(textOf(unpriced.children), '鱼饭待配置')
+    assert.equal(textOf(unpriced.children), '待配置')
     assert.match(unpriced.props['aria-label'], /^鱼饭 待配置。/)
     assert.doesNotMatch(textOf(unpriced.children), /估算|null|undefined/)
     const unpricedText = textOf(detailFor(renderer, 20).children)
@@ -422,7 +423,7 @@ test('partial, unpriced, unreported and ambiguous states stay explicit in compac
     assert.doesNotMatch(textOf(unpriced.children), /¥/)
 
     const unreported = badgeFor(renderer, 21)
-    assert.equal(textOf(unreported.children), '鱼饭未报告 usage')
+    assert.equal(textOf(unreported.children), '未报告 usage')
     assert.match(unreported.props['aria-label'], /^鱼饭 未报告 usage。/)
     const unreportedText = textOf(detailFor(renderer, 21).children)
     assert.match(unreportedText, /未报告 usage：没有可用于计价的 usage。/)
@@ -489,7 +490,7 @@ test('old snapshots without turnByMessageId still resolve turn from step.turn', 
     })
     const badge7 = badgeFor(renderer, 7)
     assert.equal(badge7.props['data-yufan-scope'], 'turn')
-    assert.equal(textOf(badge7.children), '鱼饭¥0.36 估算')
+    assert.equal(textOf(badge7.children), '¥0.36 估算')
     await act(async () => { renderer.unmount() })
   } finally {
     globalThis.fetch = originalFetch
@@ -508,7 +509,7 @@ test('missing turn falls back to an explicitly labelled single request with comp
     })
     const badge = badgeFor(renderer, 7)
     assert.equal(badge.props['data-yufan-scope'], 'step')
-    assert.equal(textOf(badge.children), '鱼饭单次 ¥0.01 估算')
+    assert.equal(textOf(badge.children), '单次 ¥0.01 估算')
     const cardText = textOf(renderer.root.find(node => node.props['data-yufan-detail-card'] === 'step').children)
     assert.ok(cardText.includes('单次请求'))
     assert.ok(cardText.includes('371,375 token'))
@@ -574,7 +575,7 @@ test('DOM: tab stop, aria-describedby, focus opens details, blur and Escape clos
     assert.equal(trigger.getAttribute('role'), 'note')
     assert.equal(trigger.getAttribute('data-yufan-scope'), 'turn')
     assert.equal(trigger.hasAttribute('title'), false)
-    assert.equal(trigger.textContent, '鱼饭¥0.98 估算')
+    assert.equal(trigger.textContent, '¥0.98 估算')
     assert.doesNotMatch(trigger.textContent, /万 token/)
     const descriptionId = trigger.getAttribute('aria-describedby')
     assert.ok(descriptionId, 'trigger must reference its described-by element')

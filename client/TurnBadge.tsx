@@ -35,24 +35,9 @@ const DETAIL_NOTE = '金额为本地价格锁估算，以官方账单为准。'
 const badgeStyle: React.CSSProperties = {
   display: 'inline-flex',
   alignItems: 'center',
-  flexWrap: 'wrap',
-  gap: '4px 6px',
   maxWidth: '100%',
-  padding: '2px 7px',
-  border: '1px solid var(--dsw-alias-border-l1)',
-  borderRadius: '999px',
-  background: 'var(--dsw-alias-bg-layer-2)',
-  color: 'var(--dsw-alias-label-secondary)',
-  fontSize: '12px',
-  lineHeight: '18px',
-  whiteSpace: 'normal',
-  fontVariantNumeric: 'tabular-nums',
-}
-
-const brandStyle: React.CSSProperties = {
-  color: 'var(--dsw-alias-brand-primary)',
-  fontWeight: 600,
-  flex: 'none',
+  minWidth: 0,
+  verticalAlign: 'middle',
 }
 
 const badgeAnchorStyle: React.CSSProperties = {
@@ -76,12 +61,34 @@ const srOnlyStyle: React.CSSProperties = {
 }
 
 const badgeCss = `
-.yufan-badge-trigger { cursor: default; }
+.yufan-badge-trigger {
+  box-sizing: border-box;
+  height: calc(28px + var(--dsh-content-font-delta, 0px));
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--dsw-radius-sm, 8px);
+  background: transparent;
+  color: var(--dsw-alias-label-tertiary);
+  font-size: calc(var(--dsh-content-font-size-secondary, 13px) - 1px);
+  line-height: calc(24px + var(--dsh-content-font-delta, 0px));
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  gap: 4px;
+  cursor: default;
+}
+.yufan-badge-trigger:hover,
+.yufan-badge-trigger:focus-visible {
+  background: var(--dsw-alias-interactive-bg-hover);
+}
 .yufan-badge-trigger:focus-visible {
   outline: 2px solid var(--dsw-alias-brand-primary);
   outline-offset: 1px;
 }
 `
+
+function BadgeStyleTag(): React.ReactElement {
+  return <style>{badgeCss}</style>
+}
 
 const detailCardStyle: React.CSSProperties = {
   display: 'flex',
@@ -289,7 +296,7 @@ function TurnDetailCard({ turn, currency }: { turn: TurnView; currency: string }
   return (
     <div data-yufan-detail-card="turn" data-yufan-turn-detail={turn.turn} role="tooltip" style={detailCardStyle}>
       <div style={detailHeaderStyle}>
-        <strong>第 {formatTokens(turn.turn)} 轮</strong>
+        <strong>鱼饭 · 第 {formatTokens(turn.turn)} 轮</strong>
         <span style={detailMutedStyle}>共 {formatTokens(usage.requestCount)} 次模型请求</span>
       </div>
 
@@ -379,7 +386,7 @@ function StepDetailCard({ step, currency }: { step: StepView; currency: string }
   return (
     <div data-yufan-detail-card="step" role="tooltip" style={detailCardStyle}>
       <div style={detailHeaderStyle}>
-        <strong>单次请求</strong>
+        <strong>鱼饭 · 单次请求</strong>
         <span style={detailMutedStyle}>第 {formatTokens(step.turn)} 轮 · 第 {formatTokens(step.step)} 步</span>
       </div>
       <div style={detailSectionStyle}>
@@ -446,11 +453,10 @@ function BadgeWithHover({
             data-yufan-turn={turnNumber}
             style={badgeStyle}
           >
-            <span style={brandStyle}>鱼饭</span>
             <span>{visibleText}</span>
           </span>
           <span id={descriptionId} style={srOnlyStyle}>{descriptionText}</span>
-          <style>{badgeCss}</style>
+          <BadgeStyleTag />
         </span>
       )}
       content={detail}
@@ -471,11 +477,19 @@ export function TurnBadge({ client, sessionId, messageId }: TurnBadgeProps): Rea
   if (sessionId === undefined || sessionId.length === 0 || messageId === undefined || messageId.length === 0) return null
 
   if (state.snapshot === null) {
+    const waitingText = state.phase === 'error' ? '计量快照不可用' : '计量中…'
     return (
-      <span style={badgeStyle} data-yufan-badge="waiting">
-        <span style={brandStyle}>鱼饭</span>
-        <span>{state.phase === 'error' ? '计量快照不可用' : '计量中…'}</span>
-      </span>
+      <>
+        <span
+          className="yufan-badge-trigger"
+          style={badgeStyle}
+          data-yufan-badge="waiting"
+          aria-label={`鱼饭：${waitingText}`}
+        >
+          <span>{waitingText}</span>
+        </span>
+        <BadgeStyleTag />
+      </>
     )
   }
 
@@ -492,15 +506,18 @@ export function TurnBadge({ client, sessionId, messageId }: TurnBadgeProps): Rea
   // A host-reported duplicate mapping must never silently pick the last step.
   if (mapped === null) {
     return (
-      <span
-        style={badgeStyle}
-        data-yufan-badge="ambiguous"
-        title="同一 messageId 对应了多个轮次记录；已停止轮次汇总，避免重复计入。"
-        aria-label="鱼饭：计量归属不明确"
-      >
-        <span style={brandStyle}>鱼饭</span>
-        <span>计量归属不明确</span>
-      </span>
+      <>
+        <span
+          className="yufan-badge-trigger"
+          style={badgeStyle}
+          data-yufan-badge="ambiguous"
+          title="同一 messageId 对应了多个轮次记录；已停止轮次汇总，避免重复计入。"
+          aria-label="鱼饭：计量归属不明确"
+        >
+          <span>计量归属不明确</span>
+        </span>
+        <BadgeStyleTag />
+      </>
     )
   }
 
@@ -542,10 +559,18 @@ export function TurnBadge({ client, sessionId, messageId }: TurnBadgeProps): Rea
     )
   }
 
+  const missingText = state.live ? '等待 usage' : '尚未计量'
   return (
-    <span style={badgeStyle} data-yufan-badge="missing">
-      <span style={brandStyle}>鱼饭</span>
-      <span>{state.live ? '等待 usage' : '尚未计量'}</span>
-    </span>
+    <>
+      <span
+        className="yufan-badge-trigger"
+        style={badgeStyle}
+        data-yufan-badge="missing"
+        aria-label={`鱼饭：${missingText}`}
+      >
+        <span>{missingText}</span>
+      </span>
+      <BadgeStyleTag />
+    </>
   )
 }
