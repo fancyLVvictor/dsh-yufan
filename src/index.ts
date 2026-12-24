@@ -33,7 +33,7 @@ export type { NormalizedUsage, UsageTotals } from './normalizer.js'
 
 export const name = 'yufan'
 export const inject = ['sessions', 'webServer']
-export const VERSION = '0.2.0'
+export const VERSION = '0.2.1'
 
 const SNAPSHOT_ROUTE = '/yufan/api/snapshot'
 const EVENTS_ROUTE = '/yufan/api/events'

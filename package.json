@@ -1,6 +1,6 @@
 {
   "name": "dsh-yufan",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "鱼饭：DSH 只读 token 用量与本地估算金额面板。",
   "license": "MIT",
   "type": "module",
