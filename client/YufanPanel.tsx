@@ -23,6 +23,7 @@ import {
   type UsageView,
   type YufanClient,
 } from './store.js'
+import { BillReconcileSection } from './BillReconcileSection.js'
 
 export interface ActiveSessionSource {
   getSnapshot(): string | null
@@ -758,6 +759,8 @@ export function YufanSidePanel({
           />
 
           <div style={sectionStyle}><TurnList session={snapshot.session} currency={currency} /></div>
+
+          <BillReconcileSection today={snapshot.today} currency={currency} />
 
           <div style={smallMutedStyle}>
             金额均为本地估算，以官方账单为准；token 来自实时官方 usage，未覆盖或改写原始会话。

@@ -30,6 +30,7 @@ export { Config }
 export type { YufanConfig } from './config.js'
 export type { SessionUsage, TurnUsage, StepUsageRecord, UsageMetrics } from './aggregator.js'
 export type { NormalizedUsage, UsageTotals } from './normalizer.js'
+export { parseBillCsvFiles, compareBillDayMicros } from './bill-csv.js'
 
 export const name = 'yufan'
 export const inject = ['sessions', 'webServer']
