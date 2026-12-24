@@ -2161,7 +2161,7 @@ function compareBillDayMicros(billMicros, localMicros) {
 // src/index.ts
 var name = "yufan";
 var inject = ["sessions", "webServer"];
-var VERSION = "0.2.1";
+var VERSION = "0.2.2";
 var SNAPSHOT_ROUTE = "/yufan/api/snapshot";
 var EVENTS_ROUTE = "/yufan/api/events";
 function jsonResponse(body, status = 200) {

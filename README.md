@@ -6,7 +6,7 @@
 
 ## 调整日志
 
-每次调整后的版本日志位于 [`logs/`](logs/README.md)：当前版本见 [`logs/0.2.1.md`](logs/0.2.1.md)，历史版本见 [`logs/0.2.0.md`](logs/0.2.0.md)、[`logs/0.1.0.md`](logs/0.1.0.md)、[`logs/0.1.1.md`](logs/0.1.1.md)、[`logs/0.1.2.md`](logs/0.1.2.md)、[`logs/0.1.3.md`](logs/0.1.3.md)。这些日志记录版本、项目框架、修改文件、验证结果、数据边界和后续 AI 的阅读提示。
+每次调整后的版本日志位于 [`logs/`](logs/README.md)：当前版本见 [`logs/0.2.2.md`](logs/0.2.2.md)，历史版本见 [`logs/0.2.1.md`](logs/0.2.1.md)、[`logs/0.2.0.md`](logs/0.2.0.md)、[`logs/0.1.0.md`](logs/0.1.0.md)、[`logs/0.1.1.md`](logs/0.1.1.md)、[`logs/0.1.2.md`](logs/0.1.2.md)、[`logs/0.1.3.md`](logs/0.1.3.md)。这些日志记录版本、项目框架、修改文件、验证结果、数据边界和后续 AI 的阅读提示。
 
 ## 兼容锚点
 
@@ -208,7 +208,7 @@ npm test
 ```
 
 - `build.mjs` 生成 `dist/index.js`（Host bundled ESM，包含 MIT 许可的 Schemastery 依赖）与 `dist/client.js`（CJS 包装进 `window.__ModuleLoader__.load`，external `react` 与共享基线 `@deepseek-ai/dsh-client-ui-primitives/client`；官方 `HoverCard` 不打包进鱼饭，由 DSH 在运行时提供）。
-- `npm test` 运行 5 个测试文件，共 23 项：`tests/turn-badge.test.mjs`、`tests/snapshot-client.test.mjs`、`tests/coverage-rollup.test.mjs`、`tests/boundary-audit.test.mjs`、`tests/model-aliases.test.mjs`。覆盖 token 与金额格式化、回合/会话展示、未知模型提示、价格锁与别名、SSE 断线重连、覆盖口径（子代理合计／今日全部／辅助调用计数）及只读插件边界等用例。
+- `npm test` 运行 6 个测试文件，共 33 项：`tests/turn-badge.test.mjs`、`tests/snapshot-client.test.mjs`、`tests/coverage-rollup.test.mjs`、`tests/boundary-audit.test.mjs`、`tests/model-aliases.test.mjs`、`tests/bill-csv.test.mjs`。覆盖 token 与金额格式化、回合/会话展示、未知模型提示、价格锁与别名、SSE 断线重连、覆盖口径（子代理合计／今日全部／辅助调用计数）及只读插件边界等用例。
 - `files` 分发内容为 `dist/index.js`、`dist/client.js`、`cordis.patch.yml`、`locale/*.json`、`icon.svg`、`README.md`、`LICENSE`；不包含任何密钥、账本或本地配置。
 - 插件行配置由 `cordis.patch.yml` 的 `id: yufan`、`name: dsh-yufan` 插入，默认 `config: {}` 由 schema 填充。
 
@@ -223,6 +223,13 @@ npm test
 - 布局由官方右侧栏和 composer dock 决定；`panelPosition`、`collapsed` 为兼容保留的旧配置，不再用于定位或自定义拖拽。窗口缩放与窄窗口布局由宿主侧栏的官方响应式/全屏规则处理。
 
 ## 变更记录
+
+### 0.2.2 — 2026-12-25
+
+- 新增官方账单 CSV 手动对账（第一期，纯浏览器内存解析）：支持多文件导入与去重、按北京日期和 Paid/Granted 钱包汇总、token/请求/工具/模型统计、格式与币种警告，以及与今日鱼饭金额的对照；不上传、不持久化、不写入账本，不保留 api_key/user_id/project 等字段，新增 `tests/bill-csv.test.mjs` 10 项测试。
+- 动作行徽章对齐 DSH 原生幽灵信息按钮：去掉描边胶囊与品牌色加粗，默认只显示金额或状态短文案；“鱼饭”名称保留在悬浮详情标题与无障碍标签中，键盘焦点、Esc/失焦关闭与既有明细不变。
+- 金额短文案降噪：正常态显示“¥x 估算”，部分计价、未上报 usage、待配置等降级状态保持显式提示。
+- 测试为 6 个文件 33 项全部通过；无计价规则、快照 schema、路由、服务白名单或存储结构变更。0.2.1 未生成安装包或标签，相关体验改动随本版一并发布。
 
 ### 0.2.1 — 2026-12-25
 

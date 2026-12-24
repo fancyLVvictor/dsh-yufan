@@ -14,9 +14,9 @@
 
 ## 当前状态入口
 
-- 当前包版本：**0.2.1**（`package.json.version` 与 `src/index.ts VERSION` 一致）
-- 当前日志：[0.2.1.md](0.2.1.md)
-- 历史日志：[0.2.0.md](0.2.0.md)、[0.1.0.md](0.1.0.md)、[0.1.1.md](0.1.1.md)、[0.1.2.md](0.1.2.md)、[0.1.3.md](0.1.3.md)
+- 当前包版本：**0.2.2**（`package.json.version` 与 `src/index.ts VERSION` 一致）
+- 当前日志：[0.2.2.md](0.2.2.md)
+- 历史日志：[0.2.1.md](0.2.1.md)、[0.2.0.md](0.2.0.md)、[0.1.0.md](0.1.0.md)、[0.1.1.md](0.1.1.md)、[0.1.2.md](0.1.2.md)、[0.1.3.md](0.1.3.md)
 - 项目总说明：[../README.md](../README.md)
 - 本机仓库位置：K:\DSH work（work）\YUFAN（2026-12-24 经 K:\DSH work\dsh-yufan、K:\DSH work（work）\dsh-yufan 迁入并改为现名；npm 包名仍为 dsh-yufan）
 - 公开仓库：<https://github.com/fancyLVvictor/dsh-yufan>

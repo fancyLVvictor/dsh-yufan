@@ -34,7 +34,7 @@ export { parseBillCsvFiles, compareBillDayMicros } from './bill-csv.js'
 
 export const name = 'yufan'
 export const inject = ['sessions', 'webServer']
-export const VERSION = '0.2.1'
+export const VERSION = '0.2.2'
 
 const SNAPSHOT_ROUTE = '/yufan/api/snapshot'
 const EVENTS_ROUTE = '/yufan/api/events'
