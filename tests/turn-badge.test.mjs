@@ -726,7 +726,11 @@ test('coverage summary shows subagent rollup, today all-session total, and unpri
     assert.ok(auxiliaryText.includes('本会话累计 57 次服务端联网搜索'))
     assert.ok(auxiliaryText.includes('今日全部会话 282 次服务端联网搜索、1 次标题生成'))
     assert.ok(auxiliaryText.includes('没有响应 usage'))
-    assert.equal(auxiliaryNote.props.style.color, 'var(--dsw-alias-state-warn-primary)')
+    assert.match(String(auxiliaryNote.props.style.borderLeft), /--dsw-alias-state-warn-primary/)
+    const auxiliaryTitle = coverage.find(
+      node => node.props['data-yufan-auxiliary-title'] === '',
+    )
+    assert.equal(auxiliaryTitle.props.style.color, 'var(--dsw-alias-state-warn-primary)')
 
     await act(async () => { renderer.unmount() })
   } finally {

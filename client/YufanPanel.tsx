@@ -193,6 +193,29 @@ const smallMutedStyle: React.CSSProperties = {
   fontSize: '11px',
 }
 
+const auxiliaryNoteStyle: React.CSSProperties = {
+  display: 'flex',
+  flexDirection: 'column',
+  gap: '3px',
+  boxSizing: 'border-box',
+  padding: '8px 10px',
+  borderRadius: '10px',
+  background: 'var(--dsw-alias-bg-layer-2)',
+  border: '1px solid var(--dsw-alias-border-l1)',
+  borderLeft: '3px solid var(--dsw-alias-state-warn-primary)',
+}
+
+const auxiliaryTitleStyle: React.CSSProperties = {
+  color: 'var(--dsw-alias-state-warn-primary)',
+  fontSize: '11px',
+  fontWeight: 600,
+}
+
+const auxiliaryBodyStyle: React.CSSProperties = {
+  ...smallMutedStyle,
+  lineHeight: 1.45,
+}
+
 const estimateStyle: React.CSSProperties = {
   color: 'var(--dsw-alias-label-secondary)',
   fontSize: '10px',
@@ -471,8 +494,13 @@ function CoverageSummary({
       ) : null}
 
       {auxiliaryParts.length > 0 ? (
-        <div data-yufan-auxiliary-note="" style={{ ...smallMutedStyle, color: 'var(--dsw-alias-state-warn-primary)' }}>
-          未计入金额的辅助调用：{auxiliaryParts.join('；')}。这些调用没有响应 usage，鱼饭无法按 token 估价，实际账单可能包含其费用。
+        <div data-yufan-auxiliary-note="" style={auxiliaryNoteStyle}>
+          <div data-yufan-auxiliary-title="" style={auxiliaryTitleStyle}>
+            未计入金额的辅助调用
+          </div>
+          <div style={auxiliaryBodyStyle}>
+            {auxiliaryParts.join('；')}。这些调用没有响应 usage，鱼饭无法按 token 估价，实际账单可能包含其费用。
+          </div>
         </div>
       ) : null}
     </section>
