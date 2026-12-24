@@ -17,9 +17,7 @@ import {
   formatMicrosAsMoney,
   formatMicrosAsMoneyShort,
   formatTokens,
-  formatTokensInWan,
   useYufanSession,
-  type CostView,
   type StepView,
   type TurnView,
   type UsageView,
@@ -177,23 +175,15 @@ function allUsageUnreported(usage: UsageView): boolean {
   return usage.requestCount > 0 && usage.unreportedUsageCount >= usage.requestCount
 }
 
-function turnTokenShort(usage: UsageView): { text: string; suffix: string } {
-  if (allUsageUnreported(usage)) return { text: '未报告 usage', suffix: '' }
-  return {
-    text: `${formatTokensInWan(usage.totalTokens)} token`,
-    suffix: usage.unreportedUsageCount > 0
-      ? `（另有 ${formatTokens(usage.unreportedUsageCount)} 次未报告 usage 未计入）`
-      : '',
-  }
-}
-
-function turnAmountShort(cost: CostView, currency: string): string {
+function turnAmountShort(turn: TurnView, currency: string): string {
+  const cost = turn.cost
   if (cost.status === 'priced' && cost.amountMicros !== null) {
-    return formatMicrosAsMoneyShort(cost.amountMicros, currency)
+    return `${formatMicrosAsMoneyShort(cost.amountMicros, currency)} 估算`
   }
   if (cost.status === 'partial' && cost.amountMicros !== null) {
-    return `已计 ${formatMicrosAsMoneyShort(cost.amountMicros, currency)}（部分待配置）`
+    return `已计 ${formatMicrosAsMoneyShort(cost.amountMicros, currency)} 估算（部分）`
   }
+  if (cost.status === 'empty' && allUsageUnreported(turn.usage)) return '未报告 usage'
   return '待配置'
 }
 
@@ -469,10 +459,10 @@ function BadgeWithHover({
 }
 
 /**
- * Shows compact turn totals with the short "估算" mark while the exact amount,
- * breakdown and full disclaimer live in the official HoverCard. If an old or
- * incomplete snapshot cannot provide a turn, the known step is explicitly
- * labelled "单次请求" and uses the same compact formatting.
+ * Shows the compact estimated amount with the short "估算" mark while the
+ * exact amount, full token totals, breakdown and disclaimer live in the
+ * official HoverCard. If an old or incomplete snapshot cannot provide a turn,
+ * the known step is explicitly labelled "单次" and uses the same short states.
  */
 export function TurnBadge({ client, sessionId, messageId }: TurnBadgeProps): React.ReactElement | null {
   const state = useYufanSession(client, sessionId ?? null)
@@ -517,9 +507,7 @@ export function TurnBadge({ client, sessionId, messageId }: TurnBadgeProps): Rea
   const turnNumber = mapped !== undefined ? mapped : step?.turn
   const turn = turnNumber === undefined ? undefined : session.turns.find(candidate => candidate.turn === turnNumber)
   if (turn !== undefined) {
-    const tokens = turnTokenShort(turn.usage)
-    const amountShort = turnAmountShort(turn.cost, currency)
-    const visibleText = `本轮 ${tokens.text}${tokens.suffix} · ${amountShort} 估算`
+    const visibleText = turnAmountShort(turn, currency)
     const detailText = turnDetailText(turn, currency)
     return (
       <BadgeWithHover
@@ -535,11 +523,11 @@ export function TurnBadge({ client, sessionId, messageId }: TurnBadgeProps): Rea
   }
 
   if (step !== undefined) {
-    const tokenText = step.usage === null ? '未报告 usage' : `${formatTokensInWan(step.usage.totalTokens)} token`
-    const amountShort = step.usage !== null && step.priceStatus === 'priced' && step.amountMicros !== null
-      ? formatMicrosAsMoneyShort(step.amountMicros, currency)
-      : '待配置'
-    const visibleText = `单次请求 ${tokenText} · ${amountShort} 估算`
+    const visibleText = step.usage === null
+      ? '单次 未报告 usage'
+      : step.priceStatus === 'priced' && step.amountMicros !== null
+        ? `单次 ${formatMicrosAsMoneyShort(step.amountMicros, currency)} 估算`
+        : '单次 待配置'
     const detailText = stepDetailText(step, currency)
     return (
       <BadgeWithHover

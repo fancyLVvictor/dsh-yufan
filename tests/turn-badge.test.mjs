@@ -331,8 +331,8 @@ test('default badges are compact; hover-card markup and aria keep exact turn 7/1
     assert.equal(badge7.props.tabIndex, 0)
     assert.equal(badge7.props.role, 'note')
     assert.equal(badge7.props.title, undefined)
-    assert.equal(textOf(badge7.children), '鱼饭本轮 393.57万 token · ¥0.36 估算')
-    assert.match(badge7.props['aria-label'], /^鱼饭 本轮 393\.57万 token · ¥0\.36 估算。/)
+    assert.equal(textOf(badge7.children), '鱼饭¥0.36 估算')
+    assert.match(badge7.props['aria-label'], /^鱼饭 ¥0\.36 估算。/)
     assert.match(badge7.props['aria-label'], /本轮总 token：3,935,683 token。/)
     assert.match(badge7.props['aria-label'], /精确估算金额：¥0\.362034。/)
     assert.match(badge7.props['aria-label'], /最后一次请求 第 11 步：371,375 token · ¥0\.011207。/)
@@ -340,12 +340,15 @@ test('default badges are compact; hover-card markup and aria keep exact turn 7/1
     const description7 = renderer.root.find(node => node.props.id === badge7.props['aria-describedby'])
     assert.match(textOf(description7.children), /本轮总 token：3,935,683 token。/)
     assert.match(textOf(description7.children), /金额为本地价格锁估算，以官方账单为准。/)
+    assert.doesNotMatch(textOf(badge7.children), /万 token/)
+    assert.ok(badge7.props['aria-label'].includes('3,935,683 token'))
+    assert.ok(textOf(description7.children).includes('3,935,683 token'))
 
     const card7 = detailFor(renderer, 7)
     assert.equal(card7.props.role, 'tooltip')
     const card7Text = textOf(card7.children)
     for (const expected of [
-      '第 7 轮', '共 11 次模型请求', '3,935,683 token', '¥0.362034',
+      '第 7 轮', '共 11 次模型请求', '3,935,683 token', '¥0.362034', 'token 构成',
       '未命中输入', '14,295 token', '缓存读取', '3,895,680 token', '缓存写入', '0 token', '输出', '25,708 token',
       '第 11 步', '371,375 token', '¥0.011207', '金额为本地价格锁估算，以官方账单为准。',
     ]) assert.ok(card7Text.includes(expected), `card7 missing ${expected}`)
@@ -354,7 +357,8 @@ test('default badges are compact; hover-card markup and aria keep exact turn 7/1
     assert.doesNotMatch(card7Text, /393\.57万/)
 
     const badge18 = badgeFor(renderer, 18)
-    assert.equal(textOf(badge18.children), '鱼饭本轮 2,929.09万 token · ¥1.44 估算')
+    assert.equal(textOf(badge18.children), '鱼饭¥1.44 估算')
+    assert.match(badge18.props['aria-label'], /^鱼饭 ¥1\.44 估算。/)
     assert.match(badge18.props['aria-label'], /本轮总 token：29,290,898 token。/)
     const card18Text = textOf(detailFor(renderer, 18).children)
     for (const expected of [
@@ -364,7 +368,8 @@ test('default badges are compact; hover-card markup and aria keep exact turn 7/1
     ]) assert.ok(card18Text.includes(expected), `card18 missing ${expected}`)
 
     const badgeBig = badgeFor(renderer, 22)
-    assert.equal(textOf(badgeBig.children), '鱼饭本轮 1,723.09万 token · ¥0.98 估算')
+    assert.equal(textOf(badgeBig.children), '鱼饭¥0.98 估算')
+    assert.match(badgeBig.props['aria-label'], /^鱼饭 ¥0\.98 估算。/)
     const cardBigText = textOf(detailFor(renderer, 22).children)
     assert.ok(cardBigText.includes('17,230,859 token'))
     assert.ok(cardBigText.includes('¥0.976846'))
@@ -400,21 +405,25 @@ test('partial, unpriced, unreported and ambiguous states stay explicit in compac
     })
 
     const partial = badgeFor(renderer, 19)
-    assert.equal(textOf(partial.children), '鱼饭本轮 1,000 token · 已计 <¥0.01（部分待配置） 估算')
+    assert.equal(textOf(partial.children), '鱼饭已计 <¥0.01 估算（部分）')
+    assert.match(partial.props['aria-label'], /^鱼饭 已计 <¥0\.01 估算（部分）。/)
     const partialText = textOf(detailFor(renderer, 19).children)
     assert.ok(partialText.includes('已计 ¥0.0005（部分待配置）'))
     assert.match(partialText, /部分待配置：已计价 1 次，待配置 1 次。/)
     assert.match(partial.props['aria-label'], /部分待配置/)
 
     const unpriced = badgeFor(renderer, 20)
-    assert.equal(textOf(unpriced.children), '鱼饭本轮 50 token · 待配置 估算')
+    assert.equal(textOf(unpriced.children), '鱼饭待配置')
+    assert.match(unpriced.props['aria-label'], /^鱼饭 待配置。/)
+    assert.doesNotMatch(textOf(unpriced.children), /估算|null|undefined/)
     const unpricedText = textOf(detailFor(renderer, 20).children)
     assert.ok(unpricedText.includes('待配置'))
     assert.match(unpricedText, /待配置：1 次请求没有可用价格。/)
     assert.doesNotMatch(textOf(unpriced.children), /¥/)
 
     const unreported = badgeFor(renderer, 21)
-    assert.equal(textOf(unreported.children), '鱼饭本轮 未报告 usage · 待配置 估算')
+    assert.equal(textOf(unreported.children), '鱼饭未报告 usage')
+    assert.match(unreported.props['aria-label'], /^鱼饭 未报告 usage。/)
     const unreportedText = textOf(detailFor(renderer, 21).children)
     assert.match(unreportedText, /未报告 usage：没有可用于计价的 usage。/)
     assert.match(unreportedText, /未报告 usage，无法拆分 token 构成。/)
@@ -480,7 +489,7 @@ test('old snapshots without turnByMessageId still resolve turn from step.turn', 
     })
     const badge7 = badgeFor(renderer, 7)
     assert.equal(badge7.props['data-yufan-scope'], 'turn')
-    assert.equal(textOf(badge7.children), '鱼饭本轮 393.57万 token · ¥0.36 估算')
+    assert.equal(textOf(badge7.children), '鱼饭¥0.36 估算')
     await act(async () => { renderer.unmount() })
   } finally {
     globalThis.fetch = originalFetch
@@ -499,13 +508,13 @@ test('missing turn falls back to an explicitly labelled single request with comp
     })
     const badge = badgeFor(renderer, 7)
     assert.equal(badge.props['data-yufan-scope'], 'step')
-    assert.equal(textOf(badge.children), '鱼饭单次请求 37.14万 token · ¥0.01 估算')
+    assert.equal(textOf(badge.children), '鱼饭单次 ¥0.01 估算')
     const cardText = textOf(renderer.root.find(node => node.props['data-yufan-detail-card'] === 'step').children)
     assert.ok(cardText.includes('单次请求'))
     assert.ok(cardText.includes('371,375 token'))
     assert.ok(cardText.includes('¥0.011207'))
     assert.match(cardText, /不代表本轮汇总/)
-    assert.match(badge.props['aria-label'], /单次请求 37\.14万 token · ¥0\.01 估算/)
+    assert.match(badge.props['aria-label'], /^鱼饭 单次 ¥0\.01 估算。/)
     assert.match(badge.props['aria-label'], /金额为本地价格锁估算，以官方账单为准。/)
     await act(async () => { renderer.unmount() })
   } finally {
@@ -565,6 +574,8 @@ test('DOM: tab stop, aria-describedby, focus opens details, blur and Escape clos
     assert.equal(trigger.getAttribute('role'), 'note')
     assert.equal(trigger.getAttribute('data-yufan-scope'), 'turn')
     assert.equal(trigger.hasAttribute('title'), false)
+    assert.equal(trigger.textContent, '鱼饭¥0.98 估算')
+    assert.doesNotMatch(trigger.textContent, /万 token/)
     const descriptionId = trigger.getAttribute('aria-describedby')
     assert.ok(descriptionId, 'trigger must reference its described-by element')
     const description = dw.document.getElementById(descriptionId)
@@ -572,7 +583,8 @@ test('DOM: tab stop, aria-describedby, focus opens details, blur and Escape clos
     assert.ok(description.textContent.includes('17,230,859 token'))
     assert.ok(description.textContent.includes('¥0.976846'))
     assert.ok(description.textContent.includes('金额为本地价格锁估算，以官方账单为准。'))
-    assert.ok(trigger.getAttribute('aria-label').includes('本轮 1,723.09万 token · ¥0.98 估算'))
+    assert.ok(trigger.getAttribute('aria-label').includes('鱼饭 ¥0.98 估算。'))
+    assert.ok(trigger.getAttribute('aria-label').includes('本轮总 token：17,230,859 token。'))
     assert.ok(trigger.getAttribute('aria-label').includes('¥0.976846'))
     assert.equal(container.querySelector('[data-yufan-detail-card]'), null, 'details start closed')
 
@@ -585,9 +597,15 @@ test('DOM: tab stop, aria-describedby, focus opens details, blur and Escape clos
     assert.ok(card, 'focus-visible should open the detail region')
     assert.ok(card.textContent.includes('17,230,859 token'))
     assert.ok(card.textContent.includes('¥0.976846'))
+    assert.ok(card.textContent.includes('token 构成'))
     assert.ok(card.textContent.includes('未命中输入'))
+    assert.ok(card.textContent.includes('69,141 token'))
     assert.ok(card.textContent.includes('缓存读取'))
+    assert.ok(card.textContent.includes('17,000,000 token'))
+    assert.ok(card.textContent.includes('缓存写入'))
+    assert.ok(card.textContent.includes('30,859 token'))
     assert.ok(card.textContent.includes('输出'))
+    assert.ok(card.textContent.includes('130,859 token'))
     assert.ok(card.textContent.includes('金额为本地价格锁估算，以官方账单为准。'))
 
     await act(async () => {
