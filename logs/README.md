@@ -10,6 +10,7 @@
 - 如果只是检查点名称变化而 `package.json.version` 没有变化（例如历史检查点 `0.1.4-r`），仍归入当前实现版本 `0.1.3.md`，并在记录里注明检查点名称。
 - 日志不得写入真实 API Key、Cookie、凭据、用户消息正文或本地账本逐条明细；只写聚合数字、文件路径、哈希和提交号。
 - `0.1.0`、`0.1.1`、`0.1.2` 是事后回填：依据当时保留的 `dsh-yufan-0.1.*.tgz` 内 README/package.json 与本仓库变更记录，不冒充当时实时生成的日志。
+- 本文件中的「开放口径与禁区」是跨版本长期小节，不属于按版本追加的调整记录；易变的 HEAD、领先提交数、tgz 哈希与工作区状态不写入该小节，由 Git 与校验脚本实时获取。
 
 ## 当前状态入口
 
@@ -20,6 +21,27 @@
 - 项目总说明：[../README.md](../README.md)
 - 本机仓库位置：`K:\DSH work\dsh-yufan`
 - 公开仓库：<https://github.com/fancyLVvictor/dsh-yufan>
+
+## 开放口径与禁区（跨版本）
+
+本节记录 Git 与源码无法直接表达、但更换会话或 AI 后容易丢失的判断。
+
+### 已否决方向（未经重新立项不恢复）
+
+- 手动本金/校正记账与 POST 写路由：检查点 0.1.4-r 已整体回退；旧 `manual-account.json` 已确认不存在。
+- DeepSeek 余额查询、火山方舟 Ark 对账、插件内 Key/AK/SK 配置与对应 UI：C5（提交 `9479975`）删除。
+- 账号密码/Cookie/爬虫同步官方用量；官方账单对账的候选方向是用户手动导出 CSV 后导入，尚未实现。
+
+### 尚未统一的口径（改动属于行为变更，需先补测试并单独确认）
+
+- 无效 usage：会话金额视图跳过 `usage === null` 的步骤，而今日 `entriesForDate` 汇总可能把 `invalid-usage` 价格锁计入 unpriced；两处差异保持现状，统一前需补覆盖测试。
+- 子代理血缘（`origin`/`parentSession`）与辅助调用计数是 Host 进程内状态，重启或未加载会话不回填；`ledger.json` 不保存 parent/origin。持久化属于独立运行时状态设计，不得回写价格锁。
+- `web/deepseek-search-llm-request` 与 `session/title-llm-request` 没有响应 usage，只计数、不按次估价，避免与主消息上下文 token 双算；真实 usage 契约尚未调研。
+- “今日已计量”按北京时间日期汇总价格锁，“本会话”是该 session 事件重放的跨日累计，二者口径不同，不能直接比较大小。
+
+### 外发授权
+
+- `git push`、`git tag`、`npm pack`、`npm publish` 均需用户当次明确指令；本地提交也不得超出当次授权的文件与提交信息范围。
 
 ## 每次日志建议结构
 
