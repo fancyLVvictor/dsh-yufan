@@ -116,6 +116,28 @@ const dockCss = `
 }
 `
 
+const panelCss = `
+.yufan-panel-icon-btn {
+  height: 28px;
+  padding: 0 10px;
+  border: none;
+  background: transparent;
+  border-radius: var(--dsw-radius-sm, 8px);
+  color: var(--dsw-alias-label-secondary);
+  font: inherit;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.yufan-panel-icon-btn:hover {
+  background: var(--dsw-alias-interactive-bg-hover);
+  color: var(--dsw-alias-label-primary);
+}
+.yufan-panel-icon-btn:focus-visible {
+  outline: 2px solid var(--dsw-alias-brand-primary);
+  outline-offset: 1px;
+}
+`
+
 const sidePanelRootStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
@@ -159,21 +181,13 @@ const sidePanelCloseStyle: React.CSSProperties = {
   flex: 'none',
   marginLeft: 'auto',
   minWidth: '28px',
-  height: '26px',
-  padding: '0 7px',
-  border: '1px solid var(--dsw-alias-border-l1)',
-  borderRadius: '7px',
-  background: 'var(--dsw-alias-bg-layer-2)',
-  color: 'var(--dsw-alias-label-primary)',
-  font: 'inherit',
-  cursor: 'pointer',
 }
 
 const sidePanelBodyStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
-  gap: '10px',
-  padding: '10px',
+  gap: '12px',
+  padding: '12px',
   flex: '1 1 auto',
   minHeight: 0,
   minWidth: 0,
@@ -199,11 +213,11 @@ const auxiliaryNoteStyle: React.CSSProperties = {
   display: 'flex',
   flexDirection: 'column',
   gap: '3px',
+  gridColumn: '1 / -1',
   boxSizing: 'border-box',
   padding: '8px 10px',
   borderRadius: '10px',
-  background: 'var(--dsw-alias-bg-layer-2)',
-  border: '1px solid var(--dsw-alias-border-l1)',
+  background: 'var(--dsw-alias-bg-layer-1)',
   borderLeft: '3px solid var(--dsw-alias-state-warn-primary)',
 }
 
@@ -234,7 +248,7 @@ const cardStyle: React.CSSProperties = {
   background: 'var(--dsw-alias-bg-layer-2)',
   border: '1px solid var(--dsw-alias-border-l1)',
   borderRadius: '10px',
-  padding: '9px',
+  padding: '12px',
   minWidth: 0,
   flex: '1 1 240px',
   display: 'flex',
@@ -246,13 +260,13 @@ const sectionStyle: React.CSSProperties = {
   background: 'var(--dsw-alias-bg-layer-2)',
   border: '1px solid var(--dsw-alias-border-l1)',
   borderRadius: '10px',
-  padding: '9px',
+  padding: '12px',
   minWidth: 0,
 }
 
 const sectionTitleStyle: React.CSSProperties = {
   fontWeight: 600,
-  marginBottom: '5px',
+  marginBottom: '8px',
   color: 'var(--dsw-alias-label-primary)',
 }
 
@@ -356,15 +370,19 @@ function TokenAmountRow({
 }): React.ReactElement {
   const validMicros = typeof micros === 'string' && /^(?:0|[1-9]\d*)$/.test(micros) ? micros : null
   return (
-    <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px', justifyContent: 'space-between' }}>
-      <span style={{ ...mutedStyle, flex: '1 1 150px', minWidth: 0 }}>{label}</span>
-      <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{formatTokens(tokens)} token</span>
-      <span
-        style={{ ...amountStyle, textAlign: 'right' }}
-        title={validMicros === null ? undefined : formatMicrosAsMoney(validMicros, currency)}
-      >
-        {validMicros === null ? '待配置' : formatMicrosAsMoneyFixed(validMicros, currency)}
-      </span>
+    <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) auto', columnGap: '10px', rowGap: '2px', alignItems: 'baseline' }}>
+      <span style={{ ...mutedStyle, minWidth: 0 }}>{label}</span>
+      <div style={{ display: 'flex', flexDirection: 'column', alignItems: 'flex-end', gap: '2px', minWidth: 0 }}>
+        <span style={{ whiteSpace: 'nowrap', fontVariantNumeric: 'tabular-nums', textAlign: 'right' }}>
+          {formatTokens(tokens)} token
+        </span>
+        <span
+          style={{ ...amountStyle, textAlign: 'right' }}
+          title={validMicros === null ? undefined : formatMicrosAsMoney(validMicros, currency)}
+        >
+          {validMicros === null ? '待配置' : formatMicrosAsMoneyFixed(validMicros, currency)}
+        </span>
+      </div>
     </div>
   )
 }
@@ -466,7 +484,7 @@ function CoverageSummary({
   if (!showRelated && !showToday && auxiliaryParts.length === 0) return null
 
   return (
-    <section style={{ display: 'flex', flexDirection: 'column', gap: '6px' }} data-yufan-section="coverage">
+    <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', alignItems: 'stretch' }} data-yufan-section="coverage">
       {showRelated ? (
         <div style={cardStyle} data-yufan-card="含子代理合计">
           <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px' }}>
@@ -540,18 +558,18 @@ function TurnList({ session, currency }: { session: SessionView; currency: strin
                 display: 'flex',
                 flexDirection: 'column',
                 gap: '1px',
-                padding: '5px 0',
+                padding: '8px 0',
                 borderTop: '1px solid var(--dsw-alias-border-l1)',
               }}
             >
-              <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px', justifyContent: 'space-between' }}>
-                <span>
+              <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 12px', justifyContent: 'space-between' }}>
+                <span style={{ minWidth: 0 }}>
                   <strong>第 {turn.turn} 轮</strong>
                   <span style={smallMutedStyle}>
                     {' '}· {modelText(turn.steps)} · <span style={{ color: periodColor(turn.steps) }}>{periodText(turn.steps)}</span> · {turnStatusSummary(turn)}
                   </span>
                 </span>
-                <span style={{ fontVariantNumeric: 'tabular-nums' }}>
+                <span style={{ flex: '0 0 auto', whiteSpace: 'nowrap', textAlign: 'right', fontVariantNumeric: 'tabular-nums', marginLeft: 'auto' }}>
                   {formatTokens(turn.usage.totalTokens)} token · <CostValue cost={turn.cost} currency={currency} />
                 </span>
               </div>
@@ -697,6 +715,7 @@ export function YufanSidePanel({
       role="region"
       aria-label="鱼饭计量详情"
     >
+      <style>{panelCss}</style>
       <div style={sidePanelHeaderStyle}>
         <span style={sidePanelTitleStyle}>鱼饭</span>
         <span style={sidePanelLiveStyle} data-live={live} data-error={hasError && !live}>{liveText}</span>
@@ -704,6 +723,7 @@ export function YufanSidePanel({
           {onCollapse === undefined ? null : (
             <button
               type="button"
+              className="yufan-panel-icon-btn"
               style={{ ...sidePanelCloseStyle, marginLeft: 0 }}
               onClick={onCollapse}
               title="收起右侧栏，保留鱼饭标签"
@@ -714,6 +734,7 @@ export function YufanSidePanel({
           )}
           <button
             type="button"
+            className="yufan-panel-icon-btn"
             style={{ ...sidePanelCloseStyle, marginLeft: 0 }}
             onClick={onClose}
             title="关闭鱼饭标签并返回输入区入口"
@@ -738,7 +759,7 @@ export function YufanSidePanel({
             </div>
           ) : null}
 
-          <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px', alignItems: 'stretch' }}>
+          <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', alignItems: 'stretch' }}>
             <UsageCard
               title={currentTurn === undefined ? '本轮' : `本轮 · 第 ${currentTurn.turn} 轮`}
               subtitle={currentTurn === undefined ? '尚无已计量请求' : undefined}
@@ -770,9 +791,12 @@ export function YufanSidePanel({
 
           <div style={smallMutedStyle}>
             金额均为本地估算，以官方账单为准；token 来自实时官方 usage，未覆盖或改写原始会话。
-            <span style={{ display: 'block' }} data-yufan-coverage-note="">
-              覆盖范围：以下金额与估算只统计已报告 usage 的 assistant/message；含子代理合计按 DSH 的 subagent 父子关系汇总，今日已计量按北京时间读取全部价格锁。服务端搜索、标题生成等无 usage 的辅助调用及失败尝试不计入 token，实际账单可能更高。
-            </span>
+            <details>
+              <summary style={{ color: 'var(--dsw-alias-label-secondary)', fontSize: '11px', cursor: 'pointer' }}>查看完整覆盖范围</summary>
+              <span style={{ display: 'block' }} data-yufan-coverage-note="">
+                覆盖范围：以下金额与估算只统计已报告 usage 的 assistant/message；含子代理合计按 DSH 的 subagent 父子关系汇总，今日已计量按北京时间读取全部价格锁。服务端搜索、标题生成等无 usage 的辅助调用及失败尝试不计入 token，实际账单可能更高。
+              </span>
+            </details>
           </div>
         </div>
       )}
