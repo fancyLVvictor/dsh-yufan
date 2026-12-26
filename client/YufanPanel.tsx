@@ -476,6 +476,8 @@ function CoverageSummary({
 }): React.ReactElement | null {
   const showRelated = related !== undefined && related !== null && related.subagentCount > 0
   const showToday = today !== undefined && today !== null
+  const regularCardCount = (showRelated ? 1 : 0) + (showToday ? 1 : 0)
+  const singleCardColumn = regularCardCount === 1 ? '1 / -1' : undefined
   const sessionAux = auxiliary?.session === undefined ? '' : auxiliaryText(auxiliary.session)
   const todayAux = auxiliary?.today === undefined ? '' : auxiliaryText(auxiliary.today)
   const auxiliaryParts: string[] = []
@@ -486,7 +488,7 @@ function CoverageSummary({
   return (
     <section style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(250px, 1fr))', gap: '12px', alignItems: 'stretch' }} data-yufan-section="coverage">
       {showRelated ? (
-        <div style={cardStyle} data-yufan-card="含子代理合计">
+        <div style={{ ...cardStyle, gridColumn: singleCardColumn }} data-yufan-card="含子代理合计">
           <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px' }}>
             <strong style={{ fontSize: '13px' }}>含子代理合计</strong>
             <span style={smallMutedStyle}>主会话 + {formatTokens(related.subagentCount)} 个子代理</span>
@@ -502,7 +504,7 @@ function CoverageSummary({
       ) : null}
 
       {showToday ? (
-        <div style={cardStyle} data-yufan-card="今日已计量">
+        <div style={{ ...cardStyle, gridColumn: singleCardColumn }} data-yufan-card="今日已计量">
           <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px' }}>
             <strong style={{ fontSize: '13px' }}>今日已计量（全部会话）</strong>
             <span style={smallMutedStyle}>{today.beijingDate} · 北京时间</span>

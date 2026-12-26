@@ -765,6 +765,49 @@ test('coverage summary shows subagent rollup, today all-session total, and unpri
       node => node.props['data-yufan-auxiliary-title'] === '',
     )
     assert.equal(auxiliaryTitle.props.style.color, 'var(--dsw-alias-state-warn-primary)')
+    const relatedCard = coverage.find(node => node.props['data-yufan-card'] === '含子代理合计')
+    const todayCard = coverage.find(node => node.props['data-yufan-card'] === '今日已计量')
+    assert.notEqual(relatedCard.props.style.gridColumn, '1 / -1')
+    assert.notEqual(todayCard.props.style.gridColumn, '1 / -1')
+
+    await act(async () => { renderer.unmount() })
+  } finally {
+    globalThis.fetch = originalFetch
+  }
+})
+
+test('coverage summary lets the only main card span the full row', async () => {
+  try {
+    const payload = snapshot(turnByMessageId)
+    payload.related = undefined
+    payload.today = {
+      beijingDate: '2026-12-24',
+      currency: 'CNY',
+      cost: costView('priced', '3400000', 300, 0),
+      requestCount: 310,
+      sessionCount: 6,
+    }
+    payload.auxiliary = {
+      session: { searchLlmRequests: 57, titleLlmRequests: 0 },
+      today: { searchLlmRequests: 282, titleLlmRequests: 1 },
+    }
+    const { Side } = makeHarness(payload)
+    let renderer
+    await act(async () => {
+      renderer = TestRenderer.create(React.createElement(Side, {
+        sessionId: 's1',
+        useTabInfo: () => ({ tab: { visible: true, actions: { close() {} } } }),
+      }))
+      await new Promise(resolve => setTimeout(resolve, 20))
+    })
+
+    const coverage = renderer.root.find(node => node.props['data-yufan-section'] === 'coverage')
+    const todayCard = coverage.find(node => node.props['data-yufan-card'] === '今日已计量')
+    assert.equal(todayCard.props.style.gridColumn, '1 / -1')
+    assert.equal(coverage.findAll(node => node.props['data-yufan-card'] === '含子代理合计').length, 0)
+    const coverageText = textOf(coverage.children)
+    assert.ok(coverageText.includes('今日已计量（全部会话）'))
+    assert.ok(coverageText.includes('¥3.4000'))
 
     await act(async () => { renderer.unmount() })
   } finally {
