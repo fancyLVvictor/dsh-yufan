@@ -14,6 +14,7 @@ import { TurnBadge } from './TurnBadge.js'
 export {
   formatCacheHitRate,
   formatMicrosAsMoney,
+  formatMicrosAsMoneyFixed,
   formatMicrosAsMoneyShort,
   formatTokens,
   formatTokensInWan,

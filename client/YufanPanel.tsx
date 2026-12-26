@@ -10,6 +10,7 @@ import {
   ESTIMATE_LABEL,
   formatCacheHitRate,
   formatMicrosAsMoney,
+  formatMicrosAsMoneyFixed,
   formatTokens,
   formatTokensPerSecond,
   useYufanSession,
@@ -302,10 +303,11 @@ function CostValue({ cost, currency }: { cost: CostView; currency: string }): Re
   if (cost.status === 'unpriced' || cost.amountMicros === null) {
     return <span style={mutedStyle}>待配置 <EstimateTag /></span>
   }
-  const money = formatMicrosAsMoney(cost.amountMicros, currency)
+  const fullMoney = formatMicrosAsMoney(cost.amountMicros, currency)
+  const compactMoney = formatMicrosAsMoneyFixed(cost.amountMicros, currency)
   return (
-    <span style={amountStyle}>
-      {money}
+    <span style={amountStyle} title={fullMoney}>
+      {compactMoney}
       {cost.status === 'partial' ? '（部分待配置）' : ''}
       <EstimateTag />
     </span>
@@ -352,12 +354,16 @@ function TokenAmountRow({
   micros: string | null
   currency: string
 }): React.ReactElement {
+  const validMicros = typeof micros === 'string' && /^(?:0|[1-9]\d*)$/.test(micros) ? micros : null
   return (
     <div style={{ display: 'flex', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 8px', justifyContent: 'space-between' }}>
       <span style={{ ...mutedStyle, flex: '1 1 150px', minWidth: 0 }}>{label}</span>
       <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>{formatTokens(tokens)} token</span>
-      <span style={{ ...amountStyle, textAlign: 'right' }}>
-        {typeof micros === 'string' ? formatMicrosAsMoney(micros, currency) : '待配置'}
+      <span
+        style={{ ...amountStyle, textAlign: 'right' }}
+        title={validMicros === null ? undefined : formatMicrosAsMoney(validMicros, currency)}
+      >
+        {validMicros === null ? '待配置' : formatMicrosAsMoneyFixed(validMicros, currency)}
       </span>
     </div>
   )

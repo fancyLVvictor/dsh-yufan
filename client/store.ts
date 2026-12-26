@@ -461,6 +461,27 @@ export function formatMicrosAsMoney(micros: string | null | undefined, currency:
 }
 
 /**
+ * Fixed four-decimal display for right-sidebar amounts only; the full-precision
+ * value stays available via the hover title. Uses BigInt integer arithmetic.
+ */
+export function formatMicrosAsMoneyFixed(
+  micros: string | null | undefined,
+  currency: string,
+): string {
+  if (typeof micros !== 'string' || !/^(?:0|[1-9]\d*)$/.test(micros)) return '待配置'
+  const amount = BigInt(micros)
+  // 100 micros = 0.0001 元；加 50n 后整除，实现四舍五入到 4 位小数。
+  const units = (amount + 50n) / 100n
+  const whole = units / 10000n
+  const fraction = (units % 10000n).toString().padStart(4, '0')
+  const code = currency.toUpperCase()
+  const prefix = code === 'CNY' ? '¥' : code === 'USD' ? '$' : `${code} `
+  const wholeText = whole.toString().replace(/\B(?=(\d{3})+(?!\d))/g, ',')
+  if (amount > 0n && units === 0n) return `<${prefix}0.0001`
+  return `${prefix}${wholeText}.${fraction}`
+}
+
+/**
  * Compact display-only token formatting for action-row badges.
  * Values >= 10,000 use 万 with two decimals, rounded half-up using integer
  * hundredths of 万 (100 tokens = 0.01万); smaller values keep exact digits.

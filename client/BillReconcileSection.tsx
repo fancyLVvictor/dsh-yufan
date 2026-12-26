@@ -7,7 +7,7 @@
 import * as React from 'react'
 import { compareBillDayMicros, parseBillCsvFiles } from '../src/bill-csv.js'
 import type { BillParseResult, BillReport } from '../src/bill-csv.js'
-import { formatMicrosAsMoney, formatTokens } from './store.js'
+import { formatMicrosAsMoney, formatMicrosAsMoneyFixed, formatTokens } from './store.js'
 import type { DailyLedgerSummary } from './store.js'
 
 export interface BillReconcileSectionProps {
@@ -190,6 +190,14 @@ function ReportRow({ label, children }: { label: string; children: React.ReactNo
   )
 }
 
+function CompactMoney({ micros, currency }: { micros: string; currency: string }): React.ReactElement {
+  return (
+    <span title={formatMicrosAsMoney(micros, currency)}>
+      {formatMicrosAsMoneyFixed(micros, currency)}
+    </span>
+  )
+}
+
 function BillReportView({
   report,
   today,
@@ -206,26 +214,29 @@ function BillReportView({
   if (today !== undefined && today !== null && officialToday !== undefined
     && report.currency === 'CNY' && today.currency === 'CNY') {
     const localMicros = today.cost.amountMicros
-    let differenceText: string | null = null
+    let fullDifference: string | null = null
+    let compactDifference: string | null = null
     if (localMicros !== null) {
       const difference = compareBillDayMicros(officialToday.costMicros, localMicros)
-      differenceText = difference.startsWith('-')
-        ? `-${formatMicrosAsMoney(difference.slice(1), currency)}`
-        : formatMicrosAsMoney(difference, currency)
+      const negative = difference.startsWith('-')
+      const absMicros = negative ? difference.slice(1) : difference
+      const sign = negative ? '-' : ''
+      fullDifference = `${sign}${formatMicrosAsMoney(absMicros, currency)}`
+      compactDifference = `${sign}${formatMicrosAsMoneyFixed(absMicros, currency)}`
     }
     todayBlock = (
       <div data-yufan-bill-compare="" style={groupStyle}>
         <div style={groupHeadingStyle}>今日对照（{today.beijingDate}）</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'baseline', gap: '4px 8px', minWidth: 0 }}>
-          <span>官方今日金额 <strong>{formatMicrosAsMoney(officialToday.costMicros, 'CNY')}</strong></span>
+          <span>官方今日金额 <strong><CompactMoney micros={officialToday.costMicros} currency="CNY" /></strong></span>
           <span aria-hidden="true" style={mutedStyle}>/</span>
           {localMicros === null ? (
             <span>鱼饭今日暂无可计价金额</span>
           ) : (
             <>
-              <span>鱼饭今日估算 <strong>{formatMicrosAsMoney(localMicros, currency)}</strong></span>
+              <span>鱼饭今日估算 <strong><CompactMoney micros={localMicros} currency={currency} /></strong></span>
               <span aria-hidden="true" style={mutedStyle}>/</span>
-              <span>差额（官方−估算） <strong>{differenceText}</strong></span>
+              <span>差额（官方−估算） <strong title={fullDifference ?? undefined}>{compactDifference}</strong></span>
             </>
           )}
         </div>
@@ -255,17 +266,17 @@ function BillReportView({
           {report.rangeStart === null || report.rangeEnd === null ? '—' : `${report.rangeStart} ~ ${report.rangeEnd}`}
         </ReportRow>
         <ReportRow label={`总消费（${report.currency}）`}>
-          {report.totalCostMicros === null ? '—' : formatMicrosAsMoney(report.totalCostMicros, report.currency)}
+          {report.totalCostMicros === null ? '—' : <CompactMoney micros={report.totalCostMicros} currency={report.currency} />}
         </ReportRow>
         <ReportRow label="其中充值 Paid">
-          {report.paidCostMicros === null ? '—' : formatMicrosAsMoney(report.paidCostMicros, report.currency)}
+          {report.paidCostMicros === null ? '—' : <CompactMoney micros={report.paidCostMicros} currency={report.currency} />}
         </ReportRow>
         <ReportRow label="赠送 Granted">
-          {report.grantedCostMicros === null ? '—' : formatMicrosAsMoney(report.grantedCostMicros, report.currency)}
+          {report.grantedCostMicros === null ? '—' : <CompactMoney micros={report.grantedCostMicros} currency={report.currency} />}
         </ReportRow>
         {report.otherWalletCostMicros !== null && report.otherWalletCostMicros !== '0' ? (
           <ReportRow label="其他钱包">
-            {formatMicrosAsMoney(report.otherWalletCostMicros, report.currency)}
+            <CompactMoney micros={report.otherWalletCostMicros} currency={report.currency} />
           </ReportRow>
         ) : null}
       </div>
@@ -299,7 +310,7 @@ function BillReportView({
                 {report.byDay.map(day => (
                   <tr key={day.date}>
                     <td style={tableCellStyle}>{day.date}</td>
-                    <td style={tableAmountCellStyle}>{formatMicrosAsMoney(day.costMicros, report.currency)}</td>
+                    <td style={tableAmountCellStyle}><CompactMoney micros={day.costMicros} currency={report.currency} /></td>
                   </tr>
                 ))}
               </tbody>
